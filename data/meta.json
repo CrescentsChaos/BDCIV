@@ -1,0 +1,51 @@
+{
+ "id": "bdciv",
+ "version": 2,
+ "title": "Bangladesh",
+ "tagline": "8 divisions · 64 districts · the delta drawn like a strategy game",
+ "projection": {
+  "kind": "scaled-equirectangular",
+  "originLon": 87.9,
+  "originLat": 26.75,
+  "unitsPerDegree": 100,
+  "lonScale": 0.917,
+  "note": "x=(lon-originLon)*unitsPerDegree*lonScale, y=(originLat-lat)*unitsPerDegree"
+ },
+ "map": {
+  "width": 450,
+  "height": 630,
+  "viewWidth": 440,
+  "viewHeight": 610
+ },
+ "hex": {
+  "radius": 4.6,
+  "layout": "pointy-top, odd rows shifted right"
+ },
+ "districtWeightDivisor": 3.86,
+ "popDensityWeight": 0.45,
+ "popDensityRangePerKm2": [
+  100,
+  10000
+ ],
+ "defaults": {
+  "metroPopM": 0.15,
+  "industry": 2,
+  "trade": 3
+ },
+ "sources": [
+  {
+   "what": "District population 2022",
+   "who": "Bangladesh Bureau of Statistics, Population & Housing Census 2022, as tabulated on Wikipedia 'Districts of Bangladesh'",
+   "note": "Nilphamari corrected to 2,092,567 per its district page; a few other districts differ by a handful of people from the final report. The table total (164.9 M) is below the final national total (169.8 M)."
+  },
+  {
+   "what": "District areas",
+   "who": "Original bdciv values (km²)"
+  },
+  {
+   "what": "Coastline, land mask, terrain rules, city & lens scores",
+   "who": "Hand-drawn / hand-tuned estimates from the original bdciv; not survey data"
+  }
+ ],
+ "disclaimer": "Hand-drawn outline; district borders are area-weighted estimates and lens scores are rough, not survey data."
+}

@@ -1,0 +1,514 @@
+[
+ {
+  "name": "Dhaka",
+  "division": "Dhaka",
+  "lon": 90.41,
+  "lat": 23.81,
+  "areaKm2": 1463,
+  "pop2022": 14734701
+ },
+ {
+  "name": "Faridpur",
+  "division": "Dhaka",
+  "lon": 89.84,
+  "lat": 23.6,
+  "areaKm2": 2073,
+  "pop2022": 2162876
+ },
+ {
+  "name": "Gazipur",
+  "division": "Dhaka",
+  "lon": 90.42,
+  "lat": 24,
+  "areaKm2": 1806,
+  "pop2022": 5263474
+ },
+ {
+  "name": "Gopalganj",
+  "division": "Dhaka",
+  "lon": 89.83,
+  "lat": 23.01,
+  "areaKm2": 1490,
+  "pop2022": 1295053
+ },
+ {
+  "name": "Kishoreganj",
+  "division": "Dhaka",
+  "lon": 90.78,
+  "lat": 24.43,
+  "areaKm2": 2689,
+  "pop2022": 3267630
+ },
+ {
+  "name": "Madaripur",
+  "division": "Dhaka",
+  "lon": 90.19,
+  "lat": 23.17,
+  "areaKm2": 1145,
+  "pop2022": 1293027
+ },
+ {
+  "name": "Manikganj",
+  "division": "Dhaka",
+  "lon": 90,
+  "lat": 23.86,
+  "areaKm2": 1379,
+  "pop2022": 1558024
+ },
+ {
+  "name": "Munshiganj",
+  "division": "Dhaka",
+  "lon": 90.53,
+  "lat": 23.54,
+  "areaKm2": 1004,
+  "pop2022": 1625418
+ },
+ {
+  "name": "Narayanganj",
+  "division": "Dhaka",
+  "lon": 90.5,
+  "lat": 23.62,
+  "areaKm2": 684,
+  "pop2022": 3909138
+ },
+ {
+  "name": "Narsingdi",
+  "division": "Dhaka",
+  "lon": 90.72,
+  "lat": 23.92,
+  "areaKm2": 1150,
+  "pop2022": 2584452
+ },
+ {
+  "name": "Rajbari",
+  "division": "Dhaka",
+  "lon": 89.65,
+  "lat": 23.76,
+  "areaKm2": 1119,
+  "pop2022": 1189821
+ },
+ {
+  "name": "Shariatpur",
+  "division": "Dhaka",
+  "lon": 90.35,
+  "lat": 23.24,
+  "areaKm2": 1181,
+  "pop2022": 1294561
+ },
+ {
+  "name": "Tangail",
+  "division": "Dhaka",
+  "lon": 89.92,
+  "lat": 24.25,
+  "areaKm2": 3414,
+  "pop2022": 4037608
+ },
+ {
+  "name": "Bandarban",
+  "division": "Chattogram",
+  "lon": 92.22,
+  "lat": 22.2,
+  "areaKm2": 4479,
+  "pop2022": 481109
+ },
+ {
+  "name": "Brahmanbaria",
+  "division": "Chattogram",
+  "lon": 91.11,
+  "lat": 23.96,
+  "areaKm2": 1927,
+  "pop2022": 3306559
+ },
+ {
+  "name": "Chandpur",
+  "division": "Chattogram",
+  "lon": 90.65,
+  "lat": 23.23,
+  "areaKm2": 1704,
+  "pop2022": 2635748
+ },
+ {
+  "name": "Chattogram",
+  "division": "Chattogram",
+  "lon": 91.78,
+  "lat": 22.34,
+  "areaKm2": 5283,
+  "pop2022": 9169464
+ },
+ {
+  "name": "Cox’s Bazar",
+  "division": "Chattogram",
+  "lon": 91.98,
+  "lat": 21.43,
+  "areaKm2": 2492,
+  "pop2022": 2823265
+ },
+ {
+  "name": "Cumilla",
+  "division": "Chattogram",
+  "lon": 91.18,
+  "lat": 23.46,
+  "areaKm2": 3085,
+  "pop2022": 6212216
+ },
+ {
+  "name": "Feni",
+  "division": "Chattogram",
+  "lon": 91.4,
+  "lat": 23.02,
+  "areaKm2": 928,
+  "pop2022": 1648896
+ },
+ {
+  "name": "Khagrachari",
+  "division": "Chattogram",
+  "lon": 91.98,
+  "lat": 23.12,
+  "areaKm2": 2700,
+  "pop2022": 714119
+ },
+ {
+  "name": "Lakshmipur",
+  "division": "Chattogram",
+  "lon": 90.84,
+  "lat": 22.94,
+  "areaKm2": 1456,
+  "pop2022": 1938111
+ },
+ {
+  "name": "Noakhali",
+  "division": "Chattogram",
+  "lon": 91.1,
+  "lat": 22.82,
+  "areaKm2": 3600,
+  "pop2022": 3625252
+ },
+ {
+  "name": "Rangamati",
+  "division": "Chattogram",
+  "lon": 92.2,
+  "lat": 22.65,
+  "areaKm2": 6116,
+  "pop2022": 647587
+ },
+ {
+  "name": "Bagerhat",
+  "division": "Khulna",
+  "lon": 89.79,
+  "lat": 22.66,
+  "areaKm2": 3959,
+  "pop2022": 1613079
+ },
+ {
+  "name": "Chuadanga",
+  "division": "Khulna",
+  "lon": 88.85,
+  "lat": 23.64,
+  "areaKm2": 1177,
+  "pop2022": 1234066
+ },
+ {
+  "name": "Jashore",
+  "division": "Khulna",
+  "lon": 89.2,
+  "lat": 23.17,
+  "areaKm2": 2567,
+  "pop2022": 3076849
+ },
+ {
+  "name": "Jhenaidah",
+  "division": "Khulna",
+  "lon": 89.15,
+  "lat": 23.54,
+  "areaKm2": 1964,
+  "pop2022": 1771304
+ },
+ {
+  "name": "Khulna",
+  "division": "Khulna",
+  "lon": 89.55,
+  "lat": 22.82,
+  "areaKm2": 4394,
+  "pop2022": 2613385
+ },
+ {
+  "name": "Kushtia",
+  "division": "Khulna",
+  "lon": 89.12,
+  "lat": 23.9,
+  "areaKm2": 1608,
+  "pop2022": 2149692
+ },
+ {
+  "name": "Magura",
+  "division": "Khulna",
+  "lon": 89.42,
+  "lat": 23.49,
+  "areaKm2": 1049,
+  "pop2022": 1033115
+ },
+ {
+  "name": "Meherpur",
+  "division": "Khulna",
+  "lon": 88.63,
+  "lat": 23.76,
+  "areaKm2": 716,
+  "pop2022": 705356
+ },
+ {
+  "name": "Narail",
+  "division": "Khulna",
+  "lon": 89.5,
+  "lat": 23.17,
+  "areaKm2": 990,
+  "pop2022": 788673
+ },
+ {
+  "name": "Satkhira",
+  "division": "Khulna",
+  "lon": 89.07,
+  "lat": 22.71,
+  "areaKm2": 3817,
+  "pop2022": 2196581
+ },
+ {
+  "name": "Barguna",
+  "division": "Barishal",
+  "lon": 90.12,
+  "lat": 22.15,
+  "areaKm2": 1831,
+  "pop2022": 1010530
+ },
+ {
+  "name": "Barishal",
+  "division": "Barishal",
+  "lon": 90.37,
+  "lat": 22.7,
+  "areaKm2": 2784,
+  "pop2022": 2570450
+ },
+ {
+  "name": "Bhola",
+  "division": "Barishal",
+  "lon": 90.65,
+  "lat": 22.69,
+  "areaKm2": 3403,
+  "pop2022": 1932514
+ },
+ {
+  "name": "Jhalokathi",
+  "division": "Barishal",
+  "lon": 90.2,
+  "lat": 22.64,
+  "areaKm2": 749,
+  "pop2022": 661161
+ },
+ {
+  "name": "Patuakhali",
+  "division": "Barishal",
+  "lon": 90.33,
+  "lat": 22.36,
+  "areaKm2": 3221,
+  "pop2022": 1727254
+ },
+ {
+  "name": "Pirojpur",
+  "division": "Barishal",
+  "lon": 89.97,
+  "lat": 22.58,
+  "areaKm2": 1308,
+  "pop2022": 1198193
+ },
+ {
+  "name": "Bogura",
+  "division": "Rajshahi",
+  "lon": 89.37,
+  "lat": 24.85,
+  "areaKm2": 2920,
+  "pop2022": 3734300
+ },
+ {
+  "name": "Chapainawabganj",
+  "division": "Rajshahi",
+  "lon": 88.27,
+  "lat": 24.6,
+  "areaKm2": 1703,
+  "pop2022": 1835527
+ },
+ {
+  "name": "Joypurhat",
+  "division": "Rajshahi",
+  "lon": 89.02,
+  "lat": 25.1,
+  "areaKm2": 965,
+  "pop2022": 956430
+ },
+ {
+  "name": "Naogaon",
+  "division": "Rajshahi",
+  "lon": 88.94,
+  "lat": 24.8,
+  "areaKm2": 3435,
+  "pop2022": 2784598
+ },
+ {
+  "name": "Natore",
+  "division": "Rajshahi",
+  "lon": 89,
+  "lat": 24.42,
+  "areaKm2": 1900,
+  "pop2022": 1859921
+ },
+ {
+  "name": "Pabna",
+  "division": "Rajshahi",
+  "lon": 89.25,
+  "lat": 24,
+  "areaKm2": 2371,
+  "pop2022": 2909622
+ },
+ {
+  "name": "Rajshahi",
+  "division": "Rajshahi",
+  "lon": 88.6,
+  "lat": 24.37,
+  "areaKm2": 2407,
+  "pop2022": 2915013
+ },
+ {
+  "name": "Sirajganj",
+  "division": "Rajshahi",
+  "lon": 89.7,
+  "lat": 24.45,
+  "areaKm2": 2498,
+  "pop2022": 3357708
+ },
+ {
+  "name": "Dinajpur",
+  "division": "Rangpur",
+  "lon": 88.65,
+  "lat": 25.63,
+  "areaKm2": 3444,
+  "pop2022": 3315238
+ },
+ {
+  "name": "Gaibandha",
+  "division": "Rangpur",
+  "lon": 89.54,
+  "lat": 25.33,
+  "areaKm2": 2179,
+  "pop2022": 2562232
+ },
+ {
+  "name": "Kurigram",
+  "division": "Rangpur",
+  "lon": 89.65,
+  "lat": 25.81,
+  "areaKm2": 2296,
+  "pop2022": 2329161
+ },
+ {
+  "name": "Lalmonirhat",
+  "division": "Rangpur",
+  "lon": 89.45,
+  "lat": 25.99,
+  "areaKm2": 1241,
+  "pop2022": 1428406
+ },
+ {
+  "name": "Nilphamari",
+  "division": "Rangpur",
+  "lon": 88.86,
+  "lat": 25.93,
+  "areaKm2": 1580,
+  "pop2022": 2092567
+ },
+ {
+  "name": "Panchagarh",
+  "division": "Rangpur",
+  "lon": 88.55,
+  "lat": 26.33,
+  "areaKm2": 1405,
+  "pop2022": 1179843
+ },
+ {
+  "name": "Rangpur",
+  "division": "Rangpur",
+  "lon": 89.25,
+  "lat": 25.75,
+  "areaKm2": 2400,
+  "pop2022": 3169615
+ },
+ {
+  "name": "Thakurgaon",
+  "division": "Rangpur",
+  "lon": 88.46,
+  "lat": 26.03,
+  "areaKm2": 1810,
+  "pop2022": 1533894
+ },
+ {
+  "name": "Jamalpur",
+  "division": "Mymensingh",
+  "lon": 89.94,
+  "lat": 24.92,
+  "areaKm2": 2032,
+  "pop2022": 2499737
+ },
+ {
+  "name": "Mymensingh",
+  "division": "Mymensingh",
+  "lon": 90.4,
+  "lat": 24.75,
+  "areaKm2": 4363,
+  "pop2022": 5899052
+ },
+ {
+  "name": "Netrokona",
+  "division": "Mymensingh",
+  "lon": 90.73,
+  "lat": 24.87,
+  "areaKm2": 2810,
+  "pop2022": 2324856
+ },
+ {
+  "name": "Sherpur",
+  "division": "Mymensingh",
+  "lon": 90.02,
+  "lat": 25.02,
+  "areaKm2": 1364,
+  "pop2022": 1501853
+ },
+ {
+  "name": "Habiganj",
+  "division": "Sylhet",
+  "lon": 91.42,
+  "lat": 24.38,
+  "areaKm2": 2637,
+  "pop2022": 2358886
+ },
+ {
+  "name": "Moulvibazar",
+  "division": "Sylhet",
+  "lon": 91.78,
+  "lat": 24.48,
+  "areaKm2": 2799,
+  "pop2022": 2123445
+ },
+ {
+  "name": "Sunamganj",
+  "division": "Sylhet",
+  "lon": 91.4,
+  "lat": 25.07,
+  "areaKm2": 3670,
+  "pop2022": 2695495
+ },
+ {
+  "name": "Sylhet",
+  "division": "Sylhet",
+  "lon": 91.87,
+  "lat": 24.9,
+  "areaKm2": 3490,
+  "pop2022": 3857037
+ }
+]

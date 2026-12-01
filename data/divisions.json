@@ -1,0 +1,42 @@
+[
+ {
+  "name": "Dhaka",
+  "capital": "Dhaka",
+  "hue": 22
+ },
+ {
+  "name": "Chattogram",
+  "capital": "Chattogram",
+  "hue": 285
+ },
+ {
+  "name": "Khulna",
+  "capital": "Khulna",
+  "hue": 150
+ },
+ {
+  "name": "Barishal",
+  "capital": "Barishal",
+  "hue": 178
+ },
+ {
+  "name": "Rajshahi",
+  "capital": "Rajshahi",
+  "hue": 48
+ },
+ {
+  "name": "Rangpur",
+  "capital": "Rangpur",
+  "hue": 335
+ },
+ {
+  "name": "Mymensingh",
+  "capital": "Mymensingh",
+  "hue": 95
+ },
+ {
+  "name": "Sylhet",
+  "capital": "Sylhet",
+  "hue": 250
+ }
+]

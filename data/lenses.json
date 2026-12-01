@@ -1,0 +1,54 @@
+[
+ {
+  "id": "terrain",
+  "name": "Terrain",
+  "key": "1",
+  "kind": "terrain"
+ },
+ {
+  "id": "political",
+  "name": "Divisions",
+  "key": "2",
+  "kind": "political"
+ },
+ {
+  "id": "pop",
+  "name": "Population",
+  "key": "3",
+  "kind": "scalar",
+  "hue": 42,
+  "label": "Settlement density",
+  "low": "Sparse",
+  "high": "Dense"
+ },
+ {
+  "id": "food",
+  "name": "Food",
+  "key": "4",
+  "kind": "scalar",
+  "hue": 110,
+  "label": "Food yield",
+  "low": "Poor",
+  "high": "Rich"
+ },
+ {
+  "id": "ind",
+  "name": "Industry",
+  "key": "5",
+  "kind": "scalar",
+  "hue": 14,
+  "label": "Industrial output",
+  "low": "None",
+  "high": "Heavy"
+ },
+ {
+  "id": "flood",
+  "name": "Flood risk",
+  "key": "6",
+  "kind": "scalar",
+  "hue": 205,
+  "label": "Flood exposure",
+  "low": "Dry",
+  "high": "Inundated"
+ }
+]

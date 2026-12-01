@@ -1,0 +1,98 @@
+[
+ {
+  "icon": "⛏",
+  "kind": "Coal",
+  "category": "energy",
+  "name": "Barapukuria coal mine",
+  "lon": 88.95,
+  "lat": 25.55
+ },
+ {
+  "icon": "🔥",
+  "kind": "Natural gas",
+  "category": "energy",
+  "name": "Bibiyana gas field",
+  "lon": 91.55,
+  "lat": 24.45
+ },
+ {
+  "icon": "🔥",
+  "kind": "Natural gas",
+  "category": "energy",
+  "name": "Titas gas field",
+  "lon": 91.1,
+  "lat": 23.95
+ },
+ {
+  "icon": "💧",
+  "kind": "Hydropower",
+  "category": "energy",
+  "name": "Kaptai dam",
+  "lon": 92.2,
+  "lat": 22.5
+ },
+ {
+  "icon": "☢",
+  "kind": "Nuclear",
+  "category": "energy",
+  "name": "Rooppur power plant",
+  "lon": 89.05,
+  "lat": 24.07
+ },
+ {
+  "icon": "🍃",
+  "kind": "Tea",
+  "category": "agriculture",
+  "name": "Srimangal tea gardens",
+  "lon": 91.73,
+  "lat": 24.3
+ },
+ {
+  "icon": "🦐",
+  "kind": "Shrimp",
+  "category": "agriculture",
+  "name": "Khulna shrimp farms",
+  "lon": 89.4,
+  "lat": 22.4
+ },
+ {
+  "icon": "🐟",
+  "kind": "Hilsa",
+  "category": "agriculture",
+  "name": "Chandpur hilsa fishery",
+  "lon": 90.65,
+  "lat": 23.2
+ },
+ {
+  "icon": "🌿",
+  "kind": "Jute",
+  "category": "agriculture",
+  "name": "Jute belt",
+  "lon": 89.9,
+  "lat": 23.55
+ },
+ {
+  "icon": "⚓",
+  "kind": "Ship-breaking",
+  "category": "industry",
+  "name": "Sitakunda yards",
+  "lon": 91.65,
+  "lat": 22.6
+ },
+ {
+  "icon": "🐯",
+  "kind": "Wildlife",
+  "category": "nature",
+  "name": "Sundarbans tiger reserve",
+  "lon": 89.2,
+  "lat": 22.15
+ },
+ {
+  "icon": "🧵",
+  "kind": "Garments",
+  "category": "industry",
+  "name": "Ready-made garment cluster",
+  "lon": 90.3,
+  "lat": 23.9
+ }
+]

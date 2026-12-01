@@ -1,0 +1,189 @@
+{
+ "default": "plain",
+ "types": {
+  "plain": {
+   "name": "Floodplain",
+   "hsl": [
+    96,
+    38,
+    45
+   ],
+   "food": 8,
+   "flood": 6,
+   "pop": 6,
+   "glyph": null
+  },
+  "barind": {
+   "name": "Barind plateau",
+   "hsl": [
+    42,
+    42,
+    52
+   ],
+   "food": 6,
+   "flood": 2,
+   "pop": 4.5,
+   "glyph": null
+  },
+  "delta": {
+   "name": "Delta & chars",
+   "hsl": [
+    150,
+    32,
+    42
+   ],
+   "food": 9,
+   "flood": 9,
+   "pop": 6,
+   "glyph": "wave"
+  },
+  "haor": {
+   "name": "Haor wetlands",
+   "hsl": [
+    190,
+    40,
+    42
+   ],
+   "food": 5,
+   "flood": 8,
+   "pop": 4,
+   "glyph": "wave"
+  },
+  "mangrove": {
+   "name": "Mangrove forest",
+   "hsl": [
+    150,
+    45,
+    28
+   ],
+   "food": 2,
+   "flood": 8,
+   "pop": 0.8,
+   "glyph": "dots"
+  },
+  "hills": {
+   "name": "Hills",
+   "hsl": [
+    32,
+    22,
+    45
+   ],
+   "food": 3,
+   "flood": 1,
+   "pop": 1.2,
+   "glyph": "peak"
+  },
+  "mtn": {
+   "name": "Mountains",
+   "hsl": [
+    28,
+    15,
+    36
+   ],
+   "food": 1,
+   "flood": 0,
+   "pop": 0.5,
+   "glyph": "peak"
+  },
+  "forest": {
+   "name": "Sal forest",
+   "hsl": [
+    110,
+    40,
+    30
+   ],
+   "food": 4,
+   "flood": 2,
+   "pop": 4,
+   "glyph": "dot"
+  },
+  "sea": {
+   "name": "Bay of Bengal",
+   "hsl": [
+    208,
+    40,
+    26
+   ],
+   "food": null,
+   "flood": null,
+   "pop": null,
+   "glyph": null
+  },
+  "river": {
+   "name": "River channel",
+   "hsl": [
+    200,
+    55,
+    46
+   ],
+   "food": 1,
+   "flood": 10,
+   "pop": 0.3,
+   "glyph": null
+  }
+ },
+ "rules": [
+  {
+   "type": "hills",
+   "lonMin": 92.0,
+   "latMax": 21.9
+  },
+  {
+   "type": "mtn",
+   "lonMin": 92.2,
+   "latMin": 21.9,
+   "latMax": 23.9
+  },
+  {
+   "type": "hills",
+   "lonMin": 91.9,
+   "latMin": 21.9,
+   "latMax": 23.9
+  },
+  {
+   "type": "hills",
+   "lonMin": 91.3,
+   "latMin": 25.0
+  },
+  {
+   "type": "hills",
+   "lonMin": 91.55,
+   "latMin": 24.1,
+   "latMax": 24.5
+  },
+  {
+   "type": "haor",
+   "lonMin": 90.7,
+   "lonMax": 92.0,
+   "latMin": 24.1,
+   "latMax": 25.0
+  },
+  {
+   "type": "mangrove",
+   "lonMax": 89.7,
+   "latMax": 22.55
+  },
+  {
+   "type": "delta",
+   "lonMin": 89.7,
+   "lonMax": 91.5,
+   "latMax": 23.0
+  },
+  {
+   "type": "barind",
+   "lonMin": 88.0,
+   "lonMax": 89.5,
+   "latMin": 24.3,
+   "latMax": 25.7
+  },
+  {
+   "type": "forest",
+   "lonMin": 89.95,
+   "lonMax": 90.35,
+   "latMin": 24.1,
+   "latMax": 24.85
+  }
+ ],
+ "riverTileFoodBonus": 1,
+ "riverTileFloodBonus": 1.5
+}
