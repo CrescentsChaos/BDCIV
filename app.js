@@ -1,0 +1,781 @@
+/* bdciv — Bangladesh as a strategy-game map.
+   All geography, districts, cities and resources live in ./data/*.json; this file only builds and draws them. */
+(() => {
+'use strict';
+
+/* ───────────────────────── helpers ───────────────────────── */
+const $ = (s, r = document) => r.querySelector(s);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’'`]/g, '').toLowerCase();
+const nf = new Intl.NumberFormat('en-US');
+const fmtNum = n => nf.format(Math.round(n));
+const fmtPop = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 1 : 2) + ' M' : Math.round(n / 1e3) + ' k';
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const ICON = {
+  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>',
+  rank: '<svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>',
+  layers: '<svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>',
+  sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  moon: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>',
+  help: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1.1.9-1.1 1.8M12 17h.01"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  minus: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
+  home: '<svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/></svg>',
+  close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+};
+
+/* ───────────────────────── data loading ───────────────────────── */
+const FILES = ['meta', 'terrain', 'landmask', 'coastline', 'divisions', 'districts', 'cities', 'resources', 'lenses', 'rivers'];
+async function loadData() {
+  if (window.BDCIV_DATA) return window.BDCIV_DATA;           // single-file build
+  const out = {};
+  await Promise.all(FILES.map(async f => {
+    const r = await fetch(`data/${f}.json`);
+    if (!r.ok) throw new Error(`data/${f}.json → HTTP ${r.status}`);
+    out[f] = await r.json();
+  }));
+  return out;
+}
+
+/* ───────────────────────── world model ───────────────────────── */
+function buildWorld(D) {
+  const { meta, terrain, landmask, coastline } = D;
+  const pj = meta.projection, K = pj.unitsPerDegree, XC = pj.lonScale, R = meta.hex.radius, HW = Math.sqrt(3) * R;
+  const P = (lo, la) => [(lo - pj.originLon) * K * XC, (pj.originLat - la) * K];
+  const ll = (x, y) => [pj.originLon + x / (K * XC), pj.originLat - y / K];
+  const T = terrain.types;
+
+  // land mask (0 outside · 1 land · 2 river · 3 sea)
+  const MW = landmask.width, MH = landmask.height, MK = new Uint8Array(MW * MH);
+  { let p = 0; for (const [v, n] of landmask.rle) { MK.fill(v, p, p + n); p += n; } }
+  const mk = (x, y) => { x = Math.round(x); y = Math.round(y); return x < 0 || y < 0 || x >= MW || y >= MH ? 0 : MK[y * MW + x]; };
+  const S7 = [[0, 0], ...[0, 1, 2, 3, 4, 5].map(i => [.6 * R * Math.cos(i * Math.PI / 3), .6 * R * Math.sin(i * Math.PI / 3)])];
+  const hash = (c, r) => (((c * 73856093) ^ (r * 19349663)) >>> 0) % 1000 / 1000;
+  const inR = (v, lo, hi) => (lo == null || v > lo) && (hi == null || v < hi);
+  const terr = (lo, la) => { for (const r of terrain.rules) if (inR(lo, r.lonMin, r.lonMax) && inR(la, r.latMin, r.latMax)) return r.type; return terrain.default; };
+
+  // optional hand-sketched river lines (disabled by default)
+  const riv = D.rivers && D.rivers.enabled ? D.rivers.lines.map(l => l.map(p => P(...p))) : [];
+  const dseg = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1]; let t = ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1); t = clamp(t, 0, 1); return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy); };
+  const driv = (x, y) => { let m = 1e9; for (const r of riv) for (let i = 0; i < r.length - 1; i++) m = Math.min(m, dseg(x, y, r[i], r[i + 1])); return m; };
+
+  // hex grid
+  const hexes = [];
+  for (let r = 0; r * 1.5 * R < MH + 10; r++) for (let c = 0; c * HW < MW + 10; c++) {
+    const x = c * HW + (r & 1) * HW / 2, y = r * 1.5 * R, [lo, la] = ll(x, y);
+    const n = [0, 0, 0, 0]; for (const [a, b] of S7) n[mk(x + a, y + b)]++;
+    let h = null;
+    if (n[2] >= 3) h = { x, y, lo, la, t: 'river', j: hash(c, r) };
+    else if (n[1] + n[2] >= 2) h = { x, y, lo, la, t: terr(lo, la), j: .5 * hash(c, r) + .25 + .25 * Math.sin(lo * 9.1 + la * 6.3) * Math.cos(lo * 5.3 - la * 11.7) };
+    else if (n[3] >= 2) h = { x, y, lo, la, t: 'sea', j: hash(c, r), sea: true };
+    if (h) { h.r = r; h.c = c; h.cc = {}; h.riv = !h.sea && riv.length > 0 && driv(x, y) < R; hexes.push(h); }
+  }
+  const grid = new Map(hexes.map(h => [h.r * 1000 + h.c, h]));
+  const land = hexes.filter(h => !h.sea), sea = hexes.filter(h => h.sea);
+
+  // divisions & districts
+  const divs = D.divisions.map((d, i) => ({ ...d, idx: i, districts: [], hexes: [] }));
+  const divBy = new Map(divs.map(d => [d.name, d]));
+  const dists = D.districts.map((d, i) => ({ ...d, idx: i, div: divBy.get(d.division), hexes: [], nbr: new Set(), res: [], cityPlaces: [] }));
+  const distBy = new Map(dists.map(d => [d.name, d]));
+  dists.forEach(d => { d.div.districts.push(d); d.density = d.pop2022 / d.areaKm2; });
+
+  // places = district seats + extra cities (e.g. the port of Mongla)
+  const nearestLand = (x, y) => { let b = null, bd = 1e9; for (const h of land) { if (h.t === 'river') continue; const d = (h.x - x) ** 2 + (h.y - y) ** 2; if (d < bd) { bd = d; b = h; } } return b; };
+  const cityBy = new Map(D.cities.map(c => [c.name, c]));
+  const dflt = meta.defaults, places = [];
+  const mkPlace = o => { const [x, y] = P(o.lon, o.lat), h = nearestLand(x, y); return { ...o, x: h.x, y: h.y, h }; };
+  for (const d of dists) {
+    const c = cityBy.get(d.name);
+    const p = mkPlace({ name: d.name, lon: d.lon, lat: d.lat, pop: c ? c.metroPopM : dflt.metroPopM, I: c ? c.industry : dflt.industry, G: c ? c.trade : dflt.trade, F: c ? c.food : null, note: c ? c.note : '', isCity: !!c, capital: !!(c && c.capital), dist: d, div: d.div });
+    if (p.F == null) p.F = Math.min(9, T[p.h.t].food);
+    places.push(p);
+  }
+  for (const c of D.cities) if (!distBy.has(c.name))
+    places.push(mkPlace({ name: c.name, lon: c.lon, lat: c.lat, pop: c.metroPopM, I: c.industry, G: c.trade, F: c.food, note: c.note, isCity: true, capital: false, dist: null, div: divBy.get(c.division), adminDistrict: c.district }));
+  places.sort((a, b) => b.pop - a.pop || (b.dist ? b.dist.areaKm2 : 0) - (a.dist ? a.dist.areaKm2 : 0));
+
+  // area-weighted nearest-seat assignment → districts
+  const seats = places.filter(p => p.dist);
+  for (const h of land) {
+    let b = null, bd = 1e9;
+    for (const p of seats) { const d = (h.x - p.x) ** 2 + (h.y - p.y) ** 2 - p.dist.areaKm2 / meta.districtWeightDivisor; if (d < bd) { bd = d; b = p; } }
+    h.d = b.dist; h.d.hexes.push(h); h.d.div.hexes.push(h);
+  }
+  // The weighted split can swallow a small district beside a big one (Jhalokathi vanished entirely in v1).
+  // Give every district at least MIN tiles by claiming the nearest ones from neighbours that can spare them.
+  const MIN = 3;
+  for (const p of seats) {
+    const d = p.dist; if (d.hexes.length >= MIN) continue;
+    const cand = land.filter(h => h.d !== d).sort((a, b) => ((a.x - p.x) ** 2 + (a.y - p.y) ** 2) - ((b.x - p.x) ** 2 + (b.y - p.y) ** 2));
+    for (const h of cand) {
+      if (d.hexes.length >= MIN) break;
+      if (h.d.hexes.length <= MIN + 2) continue;
+      const o = h.d; o.hexes.splice(o.hexes.indexOf(h), 1); o.div.hexes.splice(o.div.hexes.indexOf(h), 1);
+      h.d = d; d.hexes.push(h); d.div.hexes.push(h);
+    }
+  }
+  places.forEach(p => p.h.d && (p.isCity && p.h.d.cityPlaces.push(p)));
+
+  // per-tile yields (0–10)
+  const [dLo, dHi] = meta.popDensityRangePerKm2, dw = meta.popDensityWeight;
+  const densScore = d => clamp(10 * (Math.log(d.density) - Math.log(dLo)) / (Math.log(dHi) - Math.log(dLo)), 0, 10);
+  dists.forEach(d => d.dens = densScore(d));
+  for (const h of land) {
+    const t = T[h.t]; let ci = 0, ind = 0;
+    for (const p of places) {
+      const d2 = (h.x - p.x) ** 2 + (h.y - p.y) ** 2, sp = Math.sqrt(p.pop);
+      ci += 3 * sp * Math.exp(-d2 / (2 * (14 + 3 * sp) ** 2));
+      ind += p.I * 1.1 * Math.exp(-d2 / (2 * (12 + p.I * 1.5) ** 2));
+    }
+    h.v = {
+      pop: clamp((1 - dw) * Math.min(10, t.pop + ci) + dw * h.d.dens, 0, 10),
+      food: clamp(t.food + (h.riv ? terrain.riverTileFoodBonus : 0) - ci * .12, 0, 10),
+      ind: Math.min(10, ind),
+      flood: Math.min(10, t.flood + (h.riv ? terrain.riverTileFloodBonus : 0))
+    };
+  }
+
+  // borders (district / division / selection outlines)
+  const cr = (h, i) => { const a = (60 * i - 30) * Math.PI / 180; return [h.x + R * Math.cos(a), h.y + R * Math.sin(a)]; };
+  const PD = new Path2D(), PV = new Path2D(), DP = new Map(), VP = new Map();
+  dists.forEach(d => DP.set(d, new Path2D())); divs.forEach(v => VP.set(v, new Path2D()));
+  for (const h of land) {
+    const e = h.r & 1, c = h.c, r = h.r, nb = [[c + 1, r], [c + e, r + 1], [c + e - 1, r + 1], [c - 1, r], [c + e - 1, r - 1], [c + e, r - 1]];
+    for (let i = 0; i < 6; i++) {
+      const n = grid.get(nb[i][1] * 1000 + nb[i][0]), a = cr(h, i), b = cr(h, (i + 1) % 6);
+      const seg = Q => { Q.moveTo(a[0], a[1]); Q.lineTo(b[0], b[1]); };
+      if (!n || n.sea) { seg(DP.get(h.d)); seg(VP.get(h.d.div)); }
+      else if (n.d.div !== h.d.div) { seg(PV); seg(DP.get(h.d)); seg(VP.get(h.d.div)); h.d.nbr.add(n.d); }
+      else if (n.d !== h.d) { seg(PD); seg(DP.get(h.d)); h.d.nbr.add(n.d); }
+    }
+  }
+  const PCO = new Path2D();
+  for (const r of coastline.rings) { PCO.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) PCO.lineTo(r[i], r[i + 1]); PCO.closePath(); }
+
+  // aggregates, anchors, bounding boxes
+  const agg = (o, hs) => {
+    let sx = 0, sy = 0, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const av = { pop: 0, food: 0, ind: 0, flood: 0 };
+    for (const h of hs) { sx += h.x; sy += h.y; x0 = Math.min(x0, h.x); x1 = Math.max(x1, h.x); y0 = Math.min(y0, h.y); y1 = Math.max(y1, h.y); for (const k in av) av[k] += h.v[k]; }
+    const n = hs.length; for (const k in av) av[k] /= n;
+    let b = null, bd = 1e9; for (const h of hs) { const d = (h.x - sx / n) ** 2 + (h.y - sy / n) ** 2; if (d < bd) { bd = d; b = h; } }
+    o.avg = av; o.ax = b.x; o.ay = b.y; o.box = { x0, y0, x1, y1 }; o.tiles = n;
+  };
+  dists.forEach(d => agg(d, d.hexes));
+  divs.forEach(v => {
+    agg(v, v.hexes);
+    v.pop2022 = v.districts.reduce((a, d) => a + d.pop2022, 0); v.areaKm2 = v.districts.reduce((a, d) => a + d.areaKm2, 0); v.density = v.pop2022 / v.areaKm2;
+  });
+  [...dists].sort((a, b) => b.pop2022 - a.pop2022).forEach((d, i) => d.rankPop = i + 1);
+  [...dists].sort((a, b) => b.density - a.density).forEach((d, i) => d.rankDens = i + 1);
+
+  // resources
+  const res = D.resources.map((r, i) => {
+    const [x, y] = P(r.lon, r.lat); let b = null, bd = 1e9;
+    for (const h of land) { const d = (h.x - x) ** 2 + (h.y - y) ** 2; if (d < bd) { bd = d; b = h; } }
+    const o = { ...r, id: i, x, y, d: b.d }; b.d.res.push(o); return o;
+  });
+
+  return {
+    meta, T, R, HW, MW, MH, vw: meta.map.viewWidth, vh: meta.map.viewHeight, P, ll, hexes, land, sea, grid, places, dists, distBy, divs, divBy, res,
+    PD, PV, DP, VP, PCO, lenses: D.lenses, lensBy: Object.fromEntries(D.lenses.map(l => [l.id, l])),
+    totalPop: dists.reduce((a, d) => a + d.pop2022, 0), totalArea: dists.reduce((a, d) => a + d.areaKm2, 0),
+    resCats: [...new Set(res.map(r => r.category))]
+  };
+}
+
+/* ───────────────────────── app state ───────────────────────── */
+let WD, DATA;
+const st = {
+  lens: 'terrain', theme: document.documentElement.dataset.theme || 'dark',
+  showRes: true, resCats: new Set(), showNames: true, showBorders: true,
+  selD: null, selV: null, selRes: null, selHex: null, hovHex: null, hovRes: null,
+  rankOpen: false, rankMode: 'dist', rankMetric: null
+};
+let W = 0, H = 0, dpr = 1, s = 1, ox = 0, oy = 0, fitS = 1, dirty = false, anim = null, C = {};
+let banners = [], resHits = [];
+const cv = $('#map'), g = cv.getContext('2d'), mini = $('#mini'), mg = mini.getContext('2d');
+let miniBase = null, miniOn = true;
+
+/* ───────────────────────── camera ───────────────────────── */
+const mobile = () => W < 760;
+function insets() {
+  if (mobile()) { const sheet = (st.selD || st.selV || st.selRes || st.rankOpen) ? Math.round(H * .4) : 0; return { t: 112, b: 64 + sheet, l: 0, r: 0 }; }
+  return { t: 64, b: 84, l: st.rankOpen ? 344 : 0, r: 364 };
+}
+function freeRect() { const i = insets(); return { x: i.l, y: i.t, w: Math.max(200, W - i.l - i.r), h: Math.max(200, H - i.t - i.b) }; }
+function fc() { const f = freeRect(); return [f.x + f.w / 2, f.y + f.h / 2]; }
+function camGet() { const [fx, fy] = fc(); return { cx: (fx - ox) / s, cy: (fy - oy) / s, z: s / fitS }; }
+function camSet(cx, cy, sAbs) { const [fx, fy] = fc(); s = clamp(sAbs, fitS * .7, fitS * 12); ox = fx - cx * s; oy = fy - cy * s; }
+function clampCam() { const [fx, fy] = fc(), cx = (fx - ox) / s, cy = (fy - oy) / s, nx = clamp(cx, -10, WD.MW + 10), ny = clamp(cy, -10, WD.MH + 10); if (nx !== cx || ny !== cy) { ox = fx - nx * s; oy = fy - ny * s; } }
+function computeFit() { const f = freeRect(); fitS = Math.min(f.w / (WD.vw + 16), f.h / (WD.vh + 16)); }
+function fitView(ms = 0) { computeFit(); flyTo(WD.vw / 2, WD.vh / 2 - 2, fitS, ms); }
+function cancelAnim() { if (anim) { cancelAnimationFrame(anim.id); anim = null; } }
+function flyTo(cx, cy, sAbs, ms = 650) {
+  cancelAnim();
+  const tz = clamp(sAbs, fitS * .7, fitS * 12);
+  if (reduceMotion || ms <= 0) { camSet(cx, cy, tz); requestDraw(); scheduleHash(); return; }
+  const a = camGet(), t0 = performance.now(), s0 = s; anim = { id: 0 };
+  const step = now => {
+    const t = Math.min(1, (now - t0) / ms), e = t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    camSet(a.cx + (cx - a.cx) * e, a.cy + (cy - a.cy) * e, Math.exp(Math.log(s0) + (Math.log(tz) - Math.log(s0)) * e)); draw();
+    if (t < 1) anim.id = requestAnimationFrame(step); else { anim = null; scheduleHash(); }
+  };
+  anim.id = requestAnimationFrame(step);
+}
+function fitBox(b, pad = 1.4, minS = 0) {
+  const f = freeRect(), bw = (b.x1 - b.x0) * pad + 4 * WD.R, bh = (b.y1 - b.y0) * pad + 4 * WD.R;
+  return Math.max(minS, Math.min(f.w / bw, f.h / bh));
+}
+function zoomAt(k, px, py) {
+  const n = clamp(s * k, fitS * .7, fitS * 12); ox = px - (px - ox) * n / s; oy = py - (py - oy) * n / s; s = n; clampCam(); requestDraw(); scheduleHash();
+}
+function zoomCenter(k) { const c = camGet(); flyTo(c.cx, c.cy, s * k, 220); }
+
+/* ───────────────────────── colours & drawing ───────────────────────── */
+function readColors() {
+  const cs = getComputedStyle(document.documentElement);
+  C = { bg: cs.getPropertyValue('--bg').trim(), ink: cs.getPropertyValue('--ink').trim(), acc: cs.getPropertyValue('--acc').trim(), panel: cs.getPropertyValue('--panel').trim(), line: cs.getPropertyValue('--line').trim() };
+}
+function hexColor(h) {
+  const L = st.lens; let c = h.cc[L]; if (c) return c;
+  const ln = WD.lensBy[L];
+  if (ln.kind === 'terrain') { const t = WD.T[h.t].hsl; c = `hsl(${t[0]},${t[1]}%,${t[2] + (h.j - .5) * 7}%)`; }
+  else if (ln.kind === 'political') c = `hsl(${h.d.div.hue},46%,${27 + (h.d.idx % 3) * 6 + (h.j - .5) * 4}%)`;
+  else c = `hsl(${ln.hue},55%,${14 + h.v[L] * 4.6 + (h.j - .5) * 2}%)`;
+  return h.cc[L] = c;
+}
+const OFF = [...Array(6)].map((_, i) => { const a = (60 * i - 30) * Math.PI / 180; return [Math.cos(a), Math.sin(a)]; });
+function hp(x, y, k = 1) { const R = WD.R * k; g.beginPath(); for (let i = 0; i < 6; i++) { const px = x + OFF[i][0] * R, py = y + OFF[i][1] * R; i ? g.lineTo(px, py) : g.moveTo(px, py); } g.closePath(); }
+function inFocus(h) { return st.selD ? h.d === st.selD : st.selV ? h.d.div === st.selV : null; }
+function resVisible(r) { return st.showRes && st.resCats.has(r.category); }
+
+function requestDraw() { if (!dirty) { dirty = true; requestAnimationFrame(() => { if (dirty) draw(); }); } }
+function draw() {
+  dirty = false;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
+  g.setTransform(dpr * s, 0, 0, dpr * s, dpr * ox, dpr * oy);
+  const R = WD.R, x0 = -ox / s - 2 * R, x1 = (W - ox) / s + 2 * R, y0 = -oy / s - 2 * R, y1 = (H - oy) / s + 2 * R, light = st.theme === 'light';
+  const vis = h => h.x > x0 && h.x < x1 && h.y > y0 && h.y < y1;
+  const px = n => n / s;
+
+  // sea
+  g.lineWidth = .6; g.strokeStyle = light ? 'rgba(20,50,80,.10)' : 'rgba(0,0,0,.2)';
+  for (const h of WD.sea) { if (!vis(h)) continue; hp(h.x, h.y); g.fillStyle = light ? `hsl(205,45%,${68 + h.j * 4}%)` : `hsl(208,40%,${22 + h.j * 3}%)`; g.fill(); g.stroke(); }
+  // shallow-water glow
+  g.save(); g.lineJoin = 'round'; g.strokeStyle = light ? 'rgba(255,255,255,.6)' : 'rgba(120,190,235,.2)'; g.lineWidth = clamp(px(18), 1.5, 10); g.stroke(WD.PCO); g.restore();
+
+  // land (clipped to the hand-drawn coastline)
+  g.save(); g.clip(WD.PCO, 'evenodd');
+  const ln = WD.lensBy[st.lens];
+  for (const h of WD.land) {
+    if (!vis(h)) continue;
+    hp(h.x, h.y); g.fillStyle = hexColor(h); g.fill();
+    const f = inFocus(h);
+    if (f === false) { g.fillStyle = 'rgba(8,14,22,.42)'; g.fill(); } else if (f === true) { g.fillStyle = 'rgba(255,255,255,.1)'; g.fill(); }
+    g.strokeStyle = 'rgba(0,0,0,.2)'; g.lineWidth = .6; g.stroke();
+    const gl = ln.kind === 'terrain' && WD.T[h.t].glyph;
+    if (gl) drawGlyph(h, gl);
+  }
+  g.restore();
+
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  if (st.showBorders) {
+    g.lineWidth = px(.8); g.strokeStyle = 'rgba(255,255,255,.2)'; g.stroke(WD.PD);
+    g.lineWidth = px(1.6); g.strokeStyle = 'rgba(255,255,255,.6)'; g.stroke(WD.PV);
+  }
+  g.lineWidth = px(2.4); g.strokeStyle = 'rgba(242,193,78,.95)'; g.stroke(WD.PCO);
+  if (st.selV) { g.lineWidth = px(3.2); g.strokeStyle = '#fff'; g.stroke(WD.VP.get(st.selV)); }
+  if (st.selD) { g.lineWidth = px(2.8); g.strokeStyle = '#fff'; g.stroke(WD.DP.get(st.selD)); }
+  for (const [h, col] of [[st.hovHex, '#fff'], [st.selHex, C.acc]]) if (h && !h.sea) { hp(h.x, h.y); g.strokeStyle = col; g.lineWidth = px(1.8); g.stroke(); }
+
+  drawLabels();
+  drawMini();
+}
+function drawGlyph(h, kind) {
+  g.save(); g.translate(h.x, h.y); g.scale(.55, .55); g.fillStyle = g.strokeStyle = 'rgba(0,0,0,.28)';
+  if (kind === 'peak') { g.beginPath(); g.moveTo(0, -4); g.lineTo(4, 3); g.lineTo(-4, 3); g.fill(); }
+  else if (kind === 'dots') for (const [a, b] of [[-3, 0], [2, -2], [2, 3]]) { g.beginPath(); g.arc(a, b, 1.5, 0, 7); g.fill(); }
+  else if (kind === 'wave') { g.lineWidth = .9; g.beginPath(); g.moveTo(-4, 0); g.quadraticCurveTo(-2, -2, 0, 0); g.quadraticCurveTo(2, 2, 4, 0); g.stroke(); }
+  else { g.beginPath(); g.arc(0, 0, 2, 0, 7); g.fill(); }
+  g.restore();
+}
+
+/* labels in screen space, with simple collision avoidance */
+function drawLabels() {
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.textAlign = 'center'; g.textBaseline = 'middle';
+  const fs = Math.max(10, Math.min(14, 10 * Math.sqrt(s)));
+  const toX = x => x * s + ox, toY = y => y * s + oy;
+  // division names (watermark)
+  const z = s / fitS, wm = clamp((2.4 - z) / .9, 0, 1);              // watermark fades out as you zoom in
+  if (st.showNames && wm > 0) {
+    g.save(); g.font = `700 ${Math.round(11 + 4 * Math.sqrt(s))}px Georgia,serif`; try { g.letterSpacing = '3px'; } catch (e) { }
+    for (const v of WD.divs) { const X = toX(v.ax), Y = toY(v.ay); if (X < -80 || X > W + 80 || Y < -30 || Y > H + 30) continue; g.fillStyle = `rgba(255,255,255,${(st.selV === v ? .8 : .36) * wm})`; g.fillText(v.name.toUpperCase(), X, Y); }
+    g.restore();
+  }
+  // resources
+  resHits = [];
+  if (st.showRes) {
+    g.font = `${Math.round(fs + 4)}px system-ui,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    const dim = (st.selD || st.selV);
+    for (const r of WD.res) {
+      if (!resVisible(r)) continue; const X = toX(r.x), Y = toY(r.y); if (X < -20 || X > W + 20 || Y < -20 || Y > H + 20) continue;
+      const on = st.selRes === r || st.hovRes === r;
+      if (on) { g.beginPath(); g.arc(X, Y, fs + 5, 0, 7); g.fillStyle = 'rgba(10,18,28,.75)'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = on && st.selRes === r ? C.acc : '#fff'; g.stroke(); }
+      g.globalAlpha = dim && !on && !(st.selD ? r.d === st.selD : r.d.div === st.selV) ? .45 : 1;
+      g.fillText(r.icon, X, Y + 1); g.globalAlpha = 1; resHits.push({ x: X, y: Y, r: fs + 6, res: r });
+    }
+  }
+  // banners & district names
+  banners = []; const placed = [];
+  const free = (x, y, w, h) => { for (const q of placed) if (x < q[0] + q[2] + 3 && x + w + 3 > q[0] && y < q[1] + q[3] + 2 && y + h + 2 > q[1]) return false; placed.push([x, y, w, h]); return true; };
+  const bs = p => (p.pop >= 1 || (p.dist && p.dist.name === p.dist.div.capital)) ? 0 : p.pop >= .3 ? 1.25 : 2.3;   // in units of the fit zoom
+  const selPlaces = new Set(); if (st.selD) for (const p of WD.places) if (p.dist === st.selD) selPlaces.add(p);
+  const order = [...selPlaces, ...WD.places.filter(p => !selPlaces.has(p))];
+  const showY = z >= 3;
+  g.lineJoin = 'round';
+  for (const p of order) {
+    const X = toX(p.x), Y = toY(p.y); if (X < -90 || X > W + 90 || Y < -40 || Y > H + 40) continue;
+    const isSel = selPlaces.has(p), banner = st.showNames && (z >= bs(p) || isSel) || (!st.showNames && isSel);
+    const focus = st.selD ? p.h.d === st.selD : st.selV ? p.h.d.div === st.selV : null;
+    g.globalAlpha = focus === false ? .5 : 1;
+    if (banner) {
+      const rad = 4 + Math.pow(p.pop, .4), t = (p.capital ? '★ ' : '') + p.name;
+      g.font = `600 ${fs}px system-ui,sans-serif`;
+      const tw = g.measureText(t).width + 14, bx = X - tw / 2, by = Y + rad + 3, bh = fs + 8, bh2 = showY ? fs + 5 : 0;
+      if (!isSel && !free(bx, Y - rad, tw, bh + rad + 3 + bh2)) { g.globalAlpha = 1; continue; }
+      if (isSel) placed.push([bx, Y - rad, tw, bh + rad + 3 + bh2]);
+      g.beginPath(); g.arc(X, Y, rad, 0, 7); g.fillStyle = '#f6f1e2'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#c0392b'; g.stroke();
+      g.beginPath(); g.roundRect(bx, by, tw, bh, 5); g.fillStyle = 'rgba(10,18,28,.9)'; g.fill(); g.lineWidth = 1; g.strokeStyle = isSel ? '#fff' : '#f2c14e'; g.stroke();
+      g.fillStyle = '#fff'; g.fillText(t, X, by + bh / 2 + .5);
+      if (showY) {
+        g.font = `500 ${fs - 1}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;
+        const yt = `🌾${p.F}  ⚙${p.I}  💰${p.G}`, yw = g.measureText(yt).width + 12, yy = by + bh + 2;
+        g.beginPath(); g.roundRect(X - yw / 2, yy, yw, bh2 - 1, 4); g.fillStyle = 'rgba(10,18,28,.78)'; g.fill(); g.fillStyle = '#e8eef4'; g.fillText(yt, X, yy + (bh2 - 1) / 2 + .5);
+      }
+      banners.push({ x: bx, y: Y - rad, w: tw, h: bh + rad + 3, p });
+    } else if (p.dist && st.showNames && z >= 1.15) {
+      g.font = `500 ${Math.round(8 + 2.2 * Math.min(s, 3))}px system-ui,sans-serif`;
+      const tw = g.measureText(p.name).width, hh = 11 + 2 * Math.min(s, 3);
+      if (!free(X - tw / 2, Y - hh / 2, tw, hh)) { g.globalAlpha = 1; continue; }
+      g.lineWidth = 3; g.strokeStyle = 'rgba(8,14,22,.82)'; g.fillStyle = '#f4f1e6'; g.strokeText(p.name, X, Y); g.fillText(p.name, X, Y);
+    }
+    g.globalAlpha = 1;
+  }
+}
+
+/* minimap */
+function buildMini() {
+  const w = 126, h = 176, k = Math.min(w / WD.MW, h / WD.MH);
+  mini.width = Math.round(w * dpr); mini.height = Math.round(h * dpr); mini.style.width = w + 'px'; mini.style.height = h + 'px';
+  miniBase = document.createElement('canvas'); miniBase.width = mini.width; miniBase.height = mini.height;
+  const b = miniBase.getContext('2d'); b.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
+  for (const h of WD.land) { b.fillStyle = `hsl(${h.d.div.hue},50%,${h.t === 'river' ? 55 : 42}%)`; b.fillRect(h.x - WD.R * .9, h.y - WD.R * .9, WD.R * 1.8, WD.R * 1.8); }
+  mini._k = k;
+}
+function drawMini() {
+  if (!miniBase || !miniOn) return;
+  mg.setTransform(1, 0, 0, 1, 0, 0); mg.clearRect(0, 0, mini.width, mini.height); mg.drawImage(miniBase, 0, 0);
+  const f = freeRect(), k = mini._k * dpr, rx = ((f.x - ox) / s) * k, ry = ((f.y - oy) / s) * k, rw = (f.w / s) * k, rh = (f.h / s) * k;
+  mg.save(); mg.beginPath(); mg.rect(0, 0, mini.width, mini.height); mg.clip();
+  mg.lineWidth = 1.6 * dpr; mg.strokeStyle = C.acc; mg.fillStyle = 'rgba(242,193,78,.12)'; mg.fillRect(rx, ry, rw, rh); mg.strokeRect(rx, ry, rw, rh); mg.restore();
+}
+function miniMove(e) {
+  const r = mini.getBoundingClientRect(), k = mini._k, x = (e.clientX - r.left) / k, y = (e.clientY - r.top) / k;
+  cancelAnim(); camSet(x, y, s); clampCam(); requestDraw(); scheduleHash();
+}
+
+/* ───────────────────────── picking & selection ───────────────────────── */
+function pickHex(px, py) {
+  const x = (px - ox) / s, y = (py - oy) / s, R = WD.R, HW = WD.HW, r0 = Math.round(y / (1.5 * R)); let b = null, bd = 1e9;
+  for (let r = r0 - 1; r <= r0 + 1; r++) { const c0 = Math.round((x - (r & 1) * HW / 2) / HW); for (let c = c0 - 1; c <= c0 + 1; c++) { const h = WD.grid.get(r * 1000 + c); if (h) { const d = Math.hypot(h.x - x, h.y - y); if (d < bd) { bd = d; b = h; } } } }
+  return bd < R * 1.05 ? b : null;
+}
+const resAt = (px, py) => { for (let i = resHits.length - 1; i >= 0; i--) { const q = resHits[i]; if (Math.hypot(q.x - px, q.y - py) < q.r) return q.res; } return null; };
+const bannerAt = (px, py) => { for (const b of banners) if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return b.p; return null; };
+
+function afterSel() { renderPanel(); renderRank(); updateTitle(); scheduleHash(); requestDraw(); }
+function selectDistrict(d, { hex = null, fly = true } = {}) {
+  st.selD = d; st.selV = null; st.selRes = null; st.selHex = hex;
+  if (fly) { const sAbs = clamp(fitBox(d.box, 1.5), Math.max(fitS * 1.6, 2.2), 7); flyTo(d.ax, d.ay, sAbs); }
+  afterSel();
+}
+function selectDivision(v, { fly = true } = {}) {
+  st.selV = v; st.selD = null; st.selRes = null; st.selHex = null;
+  if (fly) flyTo(v.ax, v.ay, Math.max(fitS * 1.1, fitBox(v.box, 1.3)));
+  afterSel();
+}
+function selectResource(r, { fly = true } = {}) {
+  st.selRes = r; st.selD = r.d; st.selV = null; st.selHex = null;
+  if (!st.resCats.has(r.category)) { st.resCats.add(r.category); st.showRes = true; renderLayers(); }
+  if (fly) flyTo(r.x, r.y, Math.max(s, 3.2));
+  afterSel();
+}
+function clearSel() { if (!(st.selD || st.selV || st.selRes)) return false; st.selD = st.selV = st.selRes = st.selHex = null; afterSel(); return true; }
+function updateTitle() { const n = st.selD ? st.selD.name : st.selV ? st.selV.name + ' division' : st.selRes ? st.selRes.name : ''; document.title = n ? `${n} — bdciv` : 'bdciv — Bangladesh as a strategy game'; }
+
+/* ───────────────────────── inspector panel ───────────────────────── */
+const BARS = [['pop', 'Settlement', 42], ['food', 'Food', 110], ['ind', 'Industry', 14], ['flood', 'Flood risk', 205]];
+const bar = (label, v, hue, on) => `<div class="bar${on ? ' on' : ''}" style="--h:${hue}"><span>${label}</span><i><u style="width:${clamp(v, 0, 10) * 10}%"></u></i><b>${(+v).toFixed(1)}</b></div>`;
+const stat = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+const avgBars = av => BARS.map(([k, n, h]) => bar(n, av[k], h, st.lens === k)).join('');
+const chip = (act, id, label, on) => `<button class="chip${on ? ' on' : ''}" data-act="${act}" data-id="${esc(id)}">${label}</button>`;
+
+function renderPanel() {
+  const el = $('#panel'); let h = '';
+  const hasSel = st.selD || st.selV || st.selRes;
+  el.classList.toggle('empty', !hasSel);
+  if (st.selRes) h = panelResource(st.selRes);
+  else if (st.selD) h = panelDistrict(st.selD, st.selHex);
+  else if (st.selV) h = panelDivision(st.selV);
+  else h = panelOverview();
+  el.innerHTML = (hasSel ? `<button class="btn ic close" data-act="home" aria-label="Close inspector" title="Close (Esc)">${ICON.close}</button>` : '') + h;
+  el.scrollTop = 0;
+}
+function panelOverview() {
+  const rows = WD.divs.map(v => `<button class="row" data-act="div" data-id="${esc(v.name)}"><i class="sw" style="background:hsl(${v.hue} 50% 45%)"></i><span class="nm">${esc(v.name)}</span><i class="meter"><u style="width:${v.pop2022 / WD.totalPop * 300}%"></u></i><b>${fmtPop(v.pop2022)}</b></button>`).join('');
+  return `<h2>Bangladesh</h2><div class="sub">${WD.divs.length} divisions · ${WD.dists.length} districts · the world’s largest delta</div>
+  <div class="stats">${stat(fmtPop(WD.totalPop), 'People, 2022')}${stat(fmtNum(WD.totalArea), 'km²')}${stat(fmtNum(WD.totalPop / WD.totalArea), 'per km²')}</div>
+  <h3>Divisions</h3><div class="list">${rows}</div>
+  <p class="hint">Click a tile, district, city or resource to inspect it. Drag to pan; scroll or pinch to zoom. Press <kbd>?</kbd> for shortcuts.</p>
+  <div class="note">${esc(DATA.meta.disclaimer)}</div>`;
+}
+function panelDivision(v) {
+  const maxPop = Math.max(...v.districts.map(x => x.pop2022));
+  const rows = [...v.districts].sort((a, b) => b.pop2022 - a.pop2022).map(d => `<button class="row" data-act="dist" data-id="${esc(d.name)}"><i class="sw" style="background:hsl(${v.hue} 50% ${34 + (d.idx % 3) * 6}%)"></i><span class="nm">${esc(d.name)}</span><i class="meter"><u style="width:${d.pop2022 / maxPop * 100}%"></u></i><b>${fmtPop(d.pop2022)}</b></button>`).join('');
+  return `<button class="back" data-act="home">← Bangladesh</button><h2>${esc(v.name)} division</h2><div class="sub">Capital ${esc(v.capital)} · ${v.districts.length} districts</div>
+  <div class="stats">${stat(fmtPop(v.pop2022), 'People, 2022')}${stat(fmtNum(v.areaKm2), 'km²')}${stat(fmtNum(v.density), 'per km²')}</div>
+  <div class="rankline">${(v.pop2022 / WD.totalPop * 100).toFixed(1)}% of the national population</div>
+  <h3>Tile averages</h3>${avgBars(v.avg)}<h3>Districts</h3><div class="list">${rows}</div>`;
+}
+function panelDistrict(d, hex) {
+  const v = d.div, n = WD.dists.length;
+  let h = `<button class="back" data-act="div" data-id="${esc(v.name)}">← ${esc(v.name)} division</button>
+  <h2>${d.cityPlaces.some(p => p.capital) ? '<span class="star">★</span> ' : ''}${esc(d.name)}</h2>
+  <div class="sub">${d.name === v.name ? 'Division capital · ' : ''}District · ${esc(v.name)} division</div>
+  <div class="stats">${stat(fmtPop(d.pop2022), 'People, 2022')}${stat(fmtNum(d.areaKm2), 'km²')}${stat(fmtNum(d.density), 'per km²')}</div>
+  <div class="rankline">#${d.rankPop} of ${n} by population · #${d.rankDens} by density</div>
+  <h3>Tile averages</h3>${avgBars(d.avg)}`;
+  for (const p of d.cityPlaces) h += `<h3>${esc(p.name)}${p.capital ? ' · national capital' : ''}</h3><div class="sub">Metro ≈ ${p.pop} M</div>${bar('Food', p.F, 110)}${bar('Industry', p.I, 14)}${bar('Trade', p.G, 42)}<p>${esc(p.note)}</p>`;
+  if (d.res.length) h += `<h3>Resources</h3><div class="chips">${d.res.map(r => chip('res', r.id, `${r.icon} ${esc(r.name)}`, st.selRes === r)).join('')}</div>`;
+  if (d.nbr.size) h += `<h3>Neighbours</h3><div class="chips">${[...d.nbr].sort((a, b) => a.name.localeCompare(b.name)).map(o => chip('dist', o.name, esc(o.name))).join('')}</div>`;
+  if (hex) h += `<h3>Selected tile</h3><div class="sub">${esc(WD.T[hex.t].name)} · ${hex.la.toFixed(2)}°N ${hex.lo.toFixed(2)}°E</div>${avgBars(hex.v)}`;
+  return h;
+}
+function panelResource(r) {
+  return `<button class="back" data-act="dist" data-id="${esc(r.d.name)}">← ${esc(r.d.name)} district</button><div class="big">${r.icon}</div><h2>${esc(r.name)}</h2>
+  <div class="sub">${esc(r.kind)} · ${esc(r.category)}</div>
+  <div class="stats">${stat(esc(r.d.name), 'District')}${stat(esc(r.d.div.name), 'Division')}${stat(r.lat.toFixed(2) + '°N', r.lon.toFixed(2) + '°E')}</div>`;
+}
+
+/* ───────────────────────── lens bar & legend ───────────────────────── */
+function renderBar() {
+  $('#bar').innerHTML = WD.lenses.map(l => {
+    const sw = l.kind === 'scalar' ? `<i style="background:hsl(${l.hue} 55% 46%)"></i>` : l.kind === 'political' ? '<i style="background:conic-gradient(#d4743c,#9a48c2,#3fa56a,#3aa7a0,#c9a92f,#c24b86,#7bb23a,#5a54d6)"></i>' : '<i style="background:linear-gradient(135deg,#6a9e3e,#9c8a4a,#3b6ea8)"></i>';
+    return `<button data-lens="${l.id}" aria-pressed="${l.id === st.lens}">${sw}${esc(l.name)}<span class="k">${l.key}</span></button>`;
+  }).join('');
+}
+function setLens(id) {
+  if (!WD.lensBy[id]) return; st.lens = id;
+  document.querySelectorAll('#bar button').forEach(b => b.setAttribute('aria-pressed', b.dataset.lens === id));
+  const m = { pop: 'density', food: 'food', ind: 'ind', flood: 'flood' }[id]; if (m) st.rankMetric = m;
+  renderLegend(); renderPanel(); renderRank(); scheduleHash(); requestDraw();
+}
+function renderLegend() {
+  const l = WD.lensBy[st.lens], el = $('#legend'); let h = '';
+  if (l.kind === 'scalar') h = `<h4>${esc(l.label)}</h4><div class="ramp" style="background:linear-gradient(90deg,hsl(${l.hue} 55% 14%),hsl(${l.hue} 55% 60%))"></div><div class="ends"><span>${esc(l.low)}</span><span>${esc(l.high)}</span></div>`;
+  else if (l.kind === 'political') h = `<h4>Divisions</h4><div class="sws">${WD.divs.map(v => `<button data-act="div" data-id="${esc(v.name)}"><i style="background:hsl(${v.hue} 46% 36%)"></i>${esc(v.name)}</button>`).join('')}</div>`;
+  else h = `<h4>Terrain</h4><div class="sws">${Object.entries(WD.T).map(([k, t]) => `<button><i style="background:hsl(${t.hsl[0]},${t.hsl[1]}%,${t.hsl[2]}%)"></i>${esc(t.name)}</button>`).join('')}</div>`;
+  el.innerHTML = h;
+}
+
+/* ───────────────────────── rankings drawer ───────────────────────── */
+const METRICS = {
+  pop2022: { name: 'Population (2022 census)', get: o => o.pop2022, fmt: fmtPop },
+  density: { name: 'Density · people per km²', get: o => o.density, fmt: fmtNum },
+  area: { name: 'Area · km²', get: o => o.areaKm2, fmt: fmtNum },
+  food: { name: 'Food yield · tile average', get: o => o.avg.food, fmt: v => v.toFixed(1) },
+  ind: { name: 'Industry · tile average', get: o => o.avg.ind, fmt: v => v.toFixed(1) },
+  flood: { name: 'Flood risk · tile average', get: o => o.avg.flood, fmt: v => v.toFixed(1) }
+};
+function renderRank() {
+  const el = $('#drawer'); if (!st.rankOpen) return;
+  const m = METRICS[st.rankMetric || 'pop2022'], items = (st.rankMode === 'dist' ? WD.dists : WD.divs).map(o => ({ o, v: m.get(o) })).sort((a, b) => b.v - a.v), max = items[0].v;
+  const keep = el.querySelector('.scroll') ? el.querySelector('.scroll').scrollTop : 0;
+  el.innerHTML = `<header><h2>Rankings</h2><button class="btn ic" data-act="rank" aria-label="Close rankings">${ICON.close}</button></header>
+  <div style="margin-top:10px;display:flex"><div class="seg" role="group" aria-label="Rank by">
+    <button data-rm="dist" aria-pressed="${st.rankMode === 'dist'}">Districts</button><button data-rm="div" aria-pressed="${st.rankMode === 'div'}">Divisions</button></div></div>
+  <select id="rmetric" aria-label="Metric">${Object.entries(METRICS).map(([k, x]) => `<option value="${k}"${k === (st.rankMetric || 'pop2022') ? ' selected' : ''}>${x.name}</option>`).join('')}</select>
+  <div class="scroll"><div class="list">${items.map((it, i) => {
+    const isSel = st.rankMode === 'dist' ? st.selD === it.o : st.selV === it.o, sub = st.rankMode === 'dist' ? it.o.div.name : '';
+    return `<button class="row${isSel ? ' sel' : ''}" data-act="${st.rankMode === 'dist' ? 'dist' : 'div'}" data-id="${esc(it.o.name)}"><em>${i + 1}</em><span class="nm" title="${esc(sub)}">${esc(it.o.name)}</span><i class="meter"><u style="width:${it.v / max * 100}%"></u></i><b>${m.fmt(it.v)}</b></button>`;
+  }).join('')}</div></div>`;
+  el.querySelector('.scroll').scrollTop = keep;
+  el.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { st.rankMode = b.dataset.rm; renderRank(); });
+  el.querySelector('#rmetric').onchange = e => { st.rankMetric = e.target.value; renderRank(); };
+}
+function toggleRank(open = !st.rankOpen) {
+  const c = camGet();                                   // keep the same map point centred in the (new) free area
+  st.rankOpen = open; $('#drawer').hidden = !open; document.body.classList.toggle('drawer-open', open); $('#bRank').setAttribute('aria-pressed', open);
+  if (!st.rankMetric) st.rankMetric = 'pop2022'; renderRank();
+  flyTo(c.cx, c.cy, s, 350);
+}
+
+/* ───────────────────────── layers popover ───────────────────────── */
+function renderLayers() {
+  const el = $('#layers');
+  el.innerHTML = `<h3>Map layers</h3>
+  <label class="sw2"><input type="checkbox" id="lyRes" ${st.showRes ? 'checked' : ''}> Resources</label>
+  <div class="chips" style="margin:2px 0 8px 25px">${WD.resCats.map(c => `<button class="chip${st.resCats.has(c) ? ' on' : ''}" data-rc="${c}">${c}</button>`).join('')}</div>
+  <label class="sw2"><input type="checkbox" id="lyNames" ${st.showNames ? 'checked' : ''}> City banners &amp; names</label>
+  <label class="sw2"><input type="checkbox" id="lyBord" ${st.showBorders ? 'checked' : ''}> District &amp; division borders</label>
+  <div class="btns"><button id="bCopy">Copy link to this view</button><button id="bExport">Download tiles as JSON</button></div>`;
+  $('#lyRes', el).onchange = e => { st.showRes = e.target.checked; requestDraw(); };
+  $('#lyNames', el).onchange = e => { st.showNames = e.target.checked; requestDraw(); };
+  $('#lyBord', el).onchange = e => { st.showBorders = e.target.checked; requestDraw(); };
+  el.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => { const c = b.dataset.rc; st.resCats.has(c) ? st.resCats.delete(c) : st.resCats.add(c); b.classList.toggle('on'); requestDraw(); });
+  $('#bCopy', el).onclick = copyLink; $('#bExport', el).onclick = exportTiles;
+}
+function toggleLayers(open) {
+  const el = $('#layers'); open = open ?? el.hidden; el.hidden = !open; $('#bLayers').setAttribute('aria-expanded', open);
+}
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 1800); }
+function copyLink() {
+  clearTimeout(hashT); syncHash();
+  const url = location.href;
+  (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast('Link copied'), () => { prompt('Copy this link', url); });
+}
+function exportTiles() {
+  const rows = WD.land.map(h => ({ col: h.c, row: h.r, lon: +h.lo.toFixed(3), lat: +h.la.toFixed(3), terrain: h.t, district: h.d.name, division: h.d.div.name, population: +h.v.pop.toFixed(2), food: +h.v.food.toFixed(2), industry: +h.v.ind.toFixed(2), flood: +h.v.flood.toFixed(2) }));
+  const blob = new Blob([JSON.stringify({ generated: new Date().toISOString().slice(0, 10), scale: '0–10 per tile', tileCount: rows.length, tiles: rows })], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'bdciv-tiles.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast(`Exported ${rows.length} tiles`);
+}
+
+/* ───────────────────────── help modal ───────────────────────── */
+function renderHelp() {
+  const keys = [['Drag · wheel · pinch', 'Pan and zoom'], ['Click', 'Inspect a tile, district, city or resource'], ['<kbd>/</kbd>', 'Search'], ['<kbd>1</kbd>–<kbd>6</kbd>', 'Switch lens'], ['<kbd>R</kbd>', 'Toggle resources'], ['<kbd>B</kbd>', 'Rankings'],
+    ['<kbd>←↑↓→</kbd>', 'Pan'], ['<kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd>', 'Zoom in · out · reset'], ['<kbd>T</kbd>', 'Light / dark'], ['<kbd>Esc</kbd>', 'Clear selection']];
+  $('#help').innerHTML = `<div class="card"><button class="btn ic close" data-act="helpclose" aria-label="Close help">${ICON.close}</button>
+  <h2>★ bdciv</h2><div class="sub">Bangladesh drawn like a 4X strategy map.</div>
+  <h3>Controls</h3><div class="keys">${keys.map(k => `<div>${k[0]}</div><div>${k[1]}</div>`).join('')}</div>
+  <h3>Data</h3><ul>${DATA.meta.sources.map(x => `<li><b>${esc(x.what)}</b> — ${esc(x.who)}${x.note ? '. ' + esc(x.note) : ''}</li>`).join('')}</ul>
+  <ul style="margin-top:10px"><li>Everything is loaded from <code>data/*.json</code>; edit those files to change the map. Share a view with the link button in Layers.</li></ul></div>`;
+}
+function toggleHelp(open = $('#help').hidden) { $('#help').hidden = !open; if (open) $('#help .close').focus(); else cv.focus(); }
+
+/* ───────────────────────── search ───────────────────────── */
+let sIdx = [], sRes = [], sCur = -1;
+function buildSearch() {
+  sIdx = [];
+  for (const d of WD.dists) { const c = d.cityPlaces.find(p => p.name === d.name); sIdx.push({ k: norm(d.name), label: d.name, sub: `${c ? 'District & city' : 'District'} · ${d.div.name} division`, g: c && c.capital ? '★' : c ? '●' : '▣', go: () => selectDistrict(d) }); }
+  for (const p of WD.places) if (p.isCity && !p.dist) sIdx.push({ k: norm(p.name), label: p.name, sub: `City · ${p.div.name} division`, g: '⚓', go: () => selectDistrict(p.h.d, { hex: p.h }) });
+  for (const v of WD.divs) sIdx.push({ k: norm(v.name + ' division'), label: v.name + ' division', sub: `Division · ${v.districts.length} districts`, g: '◆', go: () => selectDivision(v) });
+  for (const r of WD.res) sIdx.push({ k: norm(r.name + ' ' + r.kind), label: r.name, sub: `Resource · ${r.kind}`, g: r.icon, go: () => selectResource(r) });
+}
+function runSearch(q) {
+  q = norm(q.trim()); const ul = $('#results');
+  if (!q) { sRes = []; ul.hidden = true; $('#q').setAttribute('aria-expanded', 'false'); return; }
+  sRes = sIdx.map(x => { const i = x.k.indexOf(q); return { x, sc: i === 0 ? 0 : x.k.includes(' ' + q) ? 1 : i > 0 ? 2 : 9 }; }).filter(r => r.sc < 9).sort((a, b) => a.sc - b.sc || a.x.label.localeCompare(b.x.label)).slice(0, 8).map(r => r.x);
+  sCur = sRes.length ? 0 : -1;
+  ul.innerHTML = sRes.length ? sRes.map((x, i) => {
+    const L = x.label, j = norm(L).indexOf(q), lab = j >= 0 && norm(L).length === L.length ? `${esc(L.slice(0, j))}<mark>${esc(L.slice(j, j + q.length))}</mark>${esc(L.slice(j + q.length))}` : esc(L);
+    return `<li role="option" id="sr${i}" data-i="${i}" aria-selected="${i === 0}"><span class="g">${x.g}</span><span class="t"><b>${lab}</b><small>${esc(x.sub)}</small></span></li>`;
+  }).join('') : '<li class="none">No matches</li>';
+  ul.hidden = false; $('#q').setAttribute('aria-expanded', 'true');
+}
+function pickSearch(i) { const x = sRes[i]; if (!x) return; $('#results').hidden = true; $('#q').value = ''; $('#q').blur(); $('#q').setAttribute('aria-expanded', 'false'); x.go(); }
+function moveSearch(d) { if (!sRes.length) return; sCur = (sCur + d + sRes.length) % sRes.length; document.querySelectorAll('#results li').forEach((li, i) => li.setAttribute('aria-selected', i === sCur)); $('#q').setAttribute('aria-activedescendant', 'sr' + sCur); }
+
+/* ───────────────────────── URL hash (shareable views) ───────────────────────── */
+let hashT = 0, lastHash = '';
+function serializeHash() {
+  const c = camGet(), p = [`at=${c.cx.toFixed(1)},${c.cy.toFixed(1)},${c.z.toFixed(2)}`];
+  if (st.lens !== 'terrain') p.push('lens=' + st.lens);
+  if (st.selRes) p.push('r=' + st.selRes.id); else if (st.selD) p.push('d=' + encodeURIComponent(st.selD.name)); else if (st.selV) p.push('v=' + encodeURIComponent(st.selV.name));
+  return '#' + p.join('&');
+}
+function syncHash() { lastHash = serializeHash(); try { history.replaceState(null, '', lastHash); } catch (e) { } }
+function scheduleHash() { clearTimeout(hashT); hashT = setTimeout(syncHash, 300); }
+function applyHash(animate) {
+  const raw = location.hash.replace(/^#/, ''); if (!raw) return false;
+  const q = new URLSearchParams(raw), lens = q.get('lens'); if (lens && WD.lensBy[lens]) { st.lens = lens; const m = { pop: 'density', food: 'food', ind: 'ind', flood: 'flood' }[lens]; if (m) st.rankMetric = m; }
+  st.selD = st.selV = st.selRes = st.selHex = null;
+  if (q.get('r') != null && WD.res[+q.get('r')]) { const r = WD.res[+q.get('r')]; st.selRes = r; st.selD = r.d; }
+  else if (q.get('d') && WD.distBy.get(q.get('d'))) st.selD = WD.distBy.get(q.get('d'));
+  else if (q.get('v') && WD.divBy.get(q.get('v'))) st.selV = WD.divBy.get(q.get('v'));
+  let ok = false; const at = (q.get('at') || '').split(',').map(Number);
+  if (at.length === 3 && at.every(Number.isFinite) && at[0] >= 0 && at[0] <= WD.MW && at[1] >= 0 && at[1] <= WD.MH && at[2] >= .5 && at[2] <= 20) { ok = true; flyTo(at[0], at[1], at[2] * fitS, animate ? 600 : 0); }
+  else if (st.selD || st.selV) { const o = st.selD || st.selV; flyTo(o.ax, o.ay, st.selD ? clamp(fitBox(o.box, 1.5), Math.max(fitS * 1.6, 2.2), 7) : Math.max(fitS * 1.1, fitBox(o.box, 1.3)), animate ? 600 : 0); ok = true; }
+  document.querySelectorAll('#bar button').forEach(b => b.setAttribute('aria-pressed', b.dataset.lens === st.lens));
+  renderLegend(); renderPanel(); renderRank(); updateTitle(); requestDraw(); lastHash = location.hash;
+  return ok;
+}
+
+/* ───────────────────────── pointer, wheel, keyboard ───────────────────────── */
+const ptrs = new Map(); let drag = null, pinch = null, moved = 0;
+function tipShow(x, y, html) { const t = $('#tip'); t.innerHTML = html; t.style.display = 'block'; t.style.left = Math.min(x + 14, W - 270) + 'px'; t.style.top = Math.min(y + 16, H - 60) + 'px'; }
+const tipHide = () => { $('#tip').style.display = 'none'; };
+function hoverInfo(h) {
+  if (h.sea) return `<b>Bay of Bengal</b>`;
+  const ln = WD.lensBy[st.lens], v = ln.kind === 'scalar' ? ` · ${esc(ln.label)} ${h.v[st.lens].toFixed(1)}/10` : '';
+  return `<b>${esc(h.d.name)}</b><span>${esc(h.d.div.name)} · ${esc(WD.T[h.t].name)}${v}</span>`;
+}
+function setupPointer() {
+  cv.addEventListener('pointerdown', e => {
+    cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); cancelAnim(); toggleLayers(false);
+    if (ptrs.size === 1) { drag = { x: e.clientX, y: e.clientY, ox, oy }; moved = 0; }
+    else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, ox, oy }; drag = null; moved = 99; tipHide(); }
+  });
+  cv.addEventListener('pointermove', e => {
+    if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && ptrs.size >= 2) {
+      const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const n = clamp(pinch.s * d / pinch.d, fitS * .7, fitS * 12); ox = mx - (pinch.cx - pinch.ox) * n / pinch.s; oy = my - (pinch.cy - pinch.oy) * n / pinch.s; s = n; clampCam(); requestDraw(); scheduleHash(); return;
+    }
+    if (drag) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y; moved = Math.max(moved, Math.abs(dx) + Math.abs(dy));
+      if (moved > 4) { ox = drag.ox + dx; oy = drag.oy + dy; clampCam(); tipHide(); requestDraw(); scheduleHash(); } return;
+    }
+    if (e.pointerType === 'touch') return;
+    const r = resAt(e.clientX, e.clientY), h = r ? null : pickHex(e.clientX, e.clientY), b = r ? null : bannerAt(e.clientX, e.clientY);
+    if (h !== st.hovHex || r !== st.hovRes) { st.hovHex = h; st.hovRes = r; requestDraw(); }
+    cv.style.cursor = r || b ? 'pointer' : '';
+    if (r) tipShow(e.clientX, e.clientY, `<b>${r.icon} ${esc(r.name)}</b><span>${esc(r.kind)} · ${esc(r.d.name)}</span>`);
+    else if (b) tipShow(e.clientX, e.clientY, `<b>${esc(b.p.name)}</b><span>≈ ${b.p.pop} M metro · food ${b.p.F} · industry ${b.p.I} · trade ${b.p.G}</span>`);
+    else if (h) tipShow(e.clientX, e.clientY, hoverInfo(h)); else tipHide();
+  });
+  const up = e => {
+    const wasPinch = !!pinch; ptrs.delete(e.pointerId);
+    if (ptrs.size < 2) pinch = null;
+    if (ptrs.size === 1) { const [p] = [...ptrs.values()]; drag = { x: p.x, y: p.y, ox, oy }; moved = 99; return; }
+    if (ptrs.size === 0) {
+      const click = drag && moved < 5 && !wasPinch && e.type === 'pointerup'; drag = null;
+      if (click) handleClick(e.clientX, e.clientY);
+    }
+  };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('pointerleave', () => { tipHide(); if (st.hovHex || st.hovRes) { st.hovHex = st.hovRes = null; requestDraw(); } });
+  cv.addEventListener('dblclick', e => { cancelAnim(); const k = 1.9; zoomAt(k, e.clientX, e.clientY); });
+  cv.addEventListener('wheel', e => { e.preventDefault(); cancelAnim(); const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1); zoomAt(Math.exp(-dy * (e.ctrlKey ? .01 : .0016)), e.clientX, e.clientY); }, { passive: false });
+}
+function handleClick(x, y) {
+  const r = resAt(x, y); if (r) return selectResource(r, { fly: false });
+  const b = bannerAt(x, y); if (b) return selectDistrict(b.p.dist || b.p.h.d, { hex: b.p.h, fly: false });
+  const h = pickHex(x, y); if (!h || h.sea) { clearSel(); return; }
+  selectDistrict(h.d, { hex: h, fly: false });
+}
+function setupKeys() {
+  addEventListener('keydown', e => {
+    const inField = e.target.matches && e.target.matches('input,select,textarea');
+    if (e.key === 'Escape') {
+      if (!$('#help').hidden) return toggleHelp(false);
+      if (inField && e.target.id === 'q') { e.target.value = ''; runSearch(''); e.target.blur(); return; }
+      if (!$('#layers').hidden) return toggleLayers(false);
+      if (clearSel()) return; if (st.rankOpen) toggleRank(false); return;
+    }
+    if (inField || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key; const lens = WD.lenses.find(l => l.key === k);
+    if (lens) return setLens(lens.id);
+    const pan = (dx, dy) => { cancelAnim(); ox += dx; oy += dy; clampCam(); requestDraw(); scheduleHash(); };
+    switch (k) {
+      case '/': e.preventDefault(); $('#q').focus(); break;
+      case '?': toggleHelp(); break;
+      case 'r': case 'R': st.showRes = !st.showRes; renderLayers(); requestDraw(); break;
+      case 'b': case 'B': toggleRank(); break;
+      case 't': case 'T': setTheme(st.theme === 'dark' ? 'light' : 'dark'); break;
+      case '+': case '=': zoomCenter(1.5); break;
+      case '-': case '_': zoomCenter(1 / 1.5); break;
+      case '0': fitView(450); break;
+      case 'ArrowLeft': e.preventDefault(); pan(70, 0); break;
+      case 'ArrowRight': e.preventDefault(); pan(-70, 0); break;
+      case 'ArrowUp': e.preventDefault(); pan(0, 70); break;
+      case 'ArrowDown': e.preventDefault(); pan(0, -70); break;
+    }
+  });
+}
+
+/* ───────────────────────── theme & layout ───────────────────────── */
+function setTheme(t) {
+  st.theme = t; document.documentElement.dataset.theme = t; try { localStorage.setItem('bdciv.theme', t); } catch (e) { }
+  const m = $('meta[name=theme-color]'); if (m) m.content = t === 'light' ? '#dce7ef' : '#131e2a';
+  $('#bTheme').innerHTML = t === 'dark' ? ICON.sun : ICON.moon; readColors(); requestDraw();
+}
+function size() {
+  const prev = WD && W ? camGet() : null;
+  W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio || 1, 3);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const oldFit = fitS; computeFit();
+  if (prev && Math.abs(oldFit - fitS) > 1e-6) camSet(prev.cx, prev.cy, prev.z * fitS);
+  if (WD) { miniOn = getComputedStyle(mini).display !== 'none'; buildMini(); }
+  requestDraw();
+}
+
+/* ───────────────────────── boot ───────────────────────── */
+function wireUI() {
+  $('#searchic').innerHTML = ICON.search; $('#zo').innerHTML = ICON.minus; $('#zi').innerHTML = ICON.plus; $('#zr').innerHTML = ICON.home;
+  $('#bRank').innerHTML = ICON.rank; $('#bLayers').innerHTML = ICON.layers; $('#bHelp').innerHTML = ICON.help;
+  $('#tagline').textContent = DATA.meta.tagline; $('#bTheme').innerHTML = st.theme === 'dark' ? ICON.sun : ICON.moon;
+  $('#zi').onclick = () => zoomCenter(1.5); $('#zo').onclick = () => zoomCenter(1 / 1.5); $('#zr').onclick = () => fitView(450);
+  $('#bRank').onclick = () => toggleRank(); $('#bHelp').onclick = () => toggleHelp(true); $('#bTheme').onclick = () => setTheme(st.theme === 'dark' ? 'light' : 'dark');
+  $('#bLayers').onclick = e => { e.stopPropagation(); toggleLayers(); };
+  document.addEventListener('click', e => { if (!e.target.closest('#layers,#bLayers')) toggleLayers(false); if (!e.target.closest('#searchwrap')) { $('#results').hidden = true; } });
+  $('#help').addEventListener('click', e => { if (e.target.id === 'help' || e.target.closest('[data-act=helpclose]')) toggleHelp(false); });
+  $('#bar').addEventListener('click', e => { const b = e.target.closest('[data-lens]'); if (b) setLens(b.dataset.lens); });
+  const act = e => {
+    const b = e.target.closest('[data-act]'); if (!b) return; const id = b.dataset.id;
+    switch (b.dataset.act) {
+      case 'div': selectDivision(WD.divBy.get(id)); break;
+      case 'dist': selectDistrict(WD.distBy.get(id)); break;
+      case 'res': selectResource(WD.res[+id]); break;
+      case 'rank': toggleRank(false); break;
+    }
+  };
+  $('#panel').addEventListener('click', e => {
+    const b = e.target.closest('[data-act="home"]');
+    if (b && b.classList.contains('close')) { clearSel(); return; }
+    if (b) { clearSel(); fitView(500); return; }
+    act(e);
+  });
+  $('#drawer').addEventListener('click', act); $('#legend').addEventListener('click', act);
+  const q = $('#q');
+  q.addEventListener('input', () => runSearch(q.value)); q.addEventListener('focus', () => q.value && runSearch(q.value));
+  q.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); moveSearch(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); moveSearch(-1); }
+    else if (e.key === 'Enter') { e.preventDefault(); pickSearch(Math.max(sCur, 0)); }
+  });
+  $('#results').addEventListener('mousedown', e => { const li = e.target.closest('li[data-i]'); if (li) { e.preventDefault(); pickSearch(+li.dataset.i); } });
+  mini.addEventListener('pointerdown', e => { mini.setPointerCapture(e.pointerId); mini._d = true; miniMove(e); });
+  mini.addEventListener('pointermove', e => { if (mini._d) miniMove(e); });
+  mini.addEventListener('pointerup', () => { mini._d = false; });
+  setupPointer(); setupKeys();
+  addEventListener('resize', size);
+  addEventListener('hashchange', () => { if (location.hash !== lastHash) applyHash(true); });
+}
+
+async function boot() {
+  const boot = $('#boot');
+  try { DATA = await loadData(); }
+  catch (err) {
+    boot.innerHTML = `<p><b>Couldn’t load the map data.</b><br>${esc(err.message || err)}</p>
+      <p>Browsers block <code>fetch()</code> of local files, so open this folder through a tiny web server:</p>
+      <pre>python3 serve.py</pre><p>…or just open <b>bdciv-standalone.html</b>, which has the data built in.</p>`;
+    return;
+  }
+  try {
+    WD = buildWorld(DATA);
+    WD.resCats.forEach(c => st.resCats.add(c));
+    readColors(); renderHelp(); wireUI(); renderBar(); renderLegend(); renderLayers(); buildSearch();
+    size(); fitView(0);
+    if (!applyHash(false)) renderPanel();
+    renderRank(); requestDraw(); syncHash();
+    boot.classList.add('gone'); setTimeout(() => boot.remove(), 500);
+    window.bdciv = { world: WD, state: st, flyTo, selectDistrict, selectDivision, setLens };   // handy for the console
+  } catch (err) {
+    console.error(err); boot.innerHTML = `<p><b>Something went wrong building the map.</b><br>${esc(err.message || err)}</p>`;
+  }
+}
+boot();
+})();
