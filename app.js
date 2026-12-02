@@ -27,7 +27,7 @@ const ICON = {
 };
 
 /* ───────────────────────── data loading ───────────────────────── */
-const FILES = ['meta', 'terrain', 'landmask', 'coastline', 'divisions', 'districts', 'cities', 'resources', 'lenses', 'rivers'];
+const FILES = ['meta', 'terrain', 'landmask', 'coastline', 'divisions', 'districts', 'cities', 'resources', 'lenses', 'rivers', 'hazards'];
 async function loadData() {
   if (window.BDCIV_DATA) return window.BDCIV_DATA;           // single-file build
   const out = {};
@@ -54,7 +54,15 @@ function buildWorld(D) {
   const S7 = [[0, 0], ...[0, 1, 2, 3, 4, 5].map(i => [.6 * R * Math.cos(i * Math.PI / 3), .6 * R * Math.sin(i * Math.PI / 3)])];
   const hash = (c, r) => (((c * 73856093) ^ (r * 19349663)) >>> 0) % 1000 / 1000;
   const inR = (v, lo, hi) => (lo == null || v > lo) && (hi == null || v < hi);
-  const terr = (lo, la) => { for (const r of terrain.rules) if (inR(lo, r.lonMin, r.lonMax) && inR(la, r.latMin, r.latMax)) return r.type; return terrain.default; };
+  const pipLL = (x, y, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [a, b] = poly[i], [p, q] = poly[j]; if ((b > y) !== (q > y) && x < (p - a) * (y - b) / (q - b) + a) c = !c; } return c; };
+  const rules = terrain.rules.map(r => r.polygon ? { ...r, bb: [Math.min(...r.polygon.map(p => p[0])), Math.min(...r.polygon.map(p => p[1])), Math.max(...r.polygon.map(p => p[0])), Math.max(...r.polygon.map(p => p[1]))] } : r);
+  const terr = (lo, la) => {
+    for (const r of rules) {
+      if (r.polygon) { const b = r.bb; if (lo >= b[0] && lo <= b[2] && la >= b[1] && la <= b[3] && pipLL(lo, la, r.polygon)) return r.type; }
+      else if (inR(lo, r.lonMin, r.lonMax) && inR(la, r.latMin, r.latMax)) return r.type;
+    }
+    return terrain.default;
+  };
 
   // hex grid
   const hexes = [];
@@ -64,7 +72,7 @@ function buildWorld(D) {
     let h = null;
     if (n[1] + n[2] >= 2) h = { x, y, lo, la, t: terr(lo, la), j: .5 * hash(c, r) + .25 + .25 * Math.sin(lo * 9.1 + la * 6.3) * Math.cos(lo * 5.3 - la * 11.7) };
     else if (n[3] >= 2) h = { x, y, lo, la, t: 'sea', j: hash(c, r), sea: true };
-    if (h) { h.r = r; h.c = c; h.cc = {}; hexes.push(h); }
+    if (h) { h.r = r; h.c = c; h.cc = {}; h.i = hexes.length; hexes.push(h); }
   }
   const grid = new Map(hexes.map(h => [h.r * 1000 + h.c, h]));
   // rivers: hex tiles traced from the river-network map (data/rivers.json); [row, col, major]. Tiles on sea are ignored.
@@ -117,22 +125,64 @@ function buildWorld(D) {
   }
   places.forEach(p => p.h.d && (p.isCity && p.h.d.cityPlaces.push(p)));
 
-  // per-tile yields (0–10)
+  // hazard zones (Delta Plan 2100) and recent flood events
+  const HZ = D.hazards, hm = HZ.model;
+  const warnUnknown = (what, names) => names.forEach(n => { if (!distBy.has(n)) console.warn(`hazards.json: unknown district "${n}" in ${what}`); });
+  for (const [id, z] of Object.entries(HZ.zones)) if (z.districts) warnUnknown('zone ' + id, z.districts);
+  for (const d of dists) {
+    d.zones = Object.keys(HZ.zones).filter(id => { const z = HZ.zones[id]; return (z.districts && z.districts.includes(d.name)) || (z.divisions && z.divisions.includes(d.division)); });
+    d.zone = HZ.zonePriority.find(id => id === 'other' || d.zones.includes(id));
+    d.events = [];
+  }
+  for (const ev of HZ.events) for (const lvl of ['severe', 'affected', 'warning']) { const names = ev[lvl] || []; warnUnknown(ev.id, names); for (const n of names) { const d = distBy.get(n); if (d) d.events.push({ ev, level: lvl }); } }
+  for (const d of dists) d.recent = clamp(d.events.reduce((a, e) => a + hm.recent.weights[e.level], 0) / hm.recent.fullAt, 0, 1);
+
+  // distance fields over the hex grid (in hexes) → km
+  const kmHex = HW * 111.2 / K;                                        // centre-to-centre distance of neighbouring hexes, km
+  const bfs = srcs => {
+    const dist = new Float32Array(hexes.length).fill(1e9), q = [];
+    for (const h of srcs) { dist[h.i] = 0; q.push(h); }
+    for (let qi = 0; qi < q.length; qi++) {
+      const h = q[qi], e = h.r & 1, c = h.c, r = h.r;
+      for (const [cc, rr] of [[c + 1, r], [c + e, r + 1], [c + e - 1, r + 1], [c - 1, r], [c + e - 1, r - 1], [c + e, r - 1]]) {
+        const n = grid.get(rr * 1000 + cc); if (n && dist[n.i] > dist[h.i] + 1) { dist[n.i] = dist[h.i] + 1; q.push(n); }
+      }
+    }
+    return dist;
+  };
+  const dRiver = bfs(rivH), dStream = bfs(land.filter(h => h.stream)), dSea = bfs(sea);
+
+  // per-tile yields (0–10); flood = documented inundation class + river / tributary / surge / flash / recent-event terms
   const [dLo, dHi] = meta.popDensityRangePerKm2, dw = meta.popDensityWeight;
   const densScore = d => clamp(10 * (Math.log(d.density) - Math.log(dLo)) / (Math.log(dHi) - Math.log(dLo)), 0, 10);
   dists.forEach(d => d.dens = densScore(d));
+  const FC = HZ.inundationClasses.map(c => c.score), classScore = f => { const i = Math.min(3, Math.floor(f)), t = f - i; return FC[i] * (1 - t) + FC[i + 1] * t; };
+  const sus = hm.susceptibility;
   for (const h of land) {
     const t = T[h.t]; let ci = 0, ind = 0;
     for (const p of places) {
-      const d2 = (h.x - p.x) ** 2 + (h.y - p.y) ** 2, sp = Math.sqrt(p.pop);
+      const d2 = (h.x - p.x) ** 2 + (h.y - p.y) ** 2; if (d2 > 12000) continue;      // beyond ~4σ the Gaussians are ~0
+      const sp = Math.sqrt(p.pop);
       ci += 3 * sp * Math.exp(-d2 / (2 * (14 + 3 * sp) ** 2));
       ind += p.I * 1.1 * Math.exp(-d2 / (2 * (12 + p.I * 1.5) ** 2));
     }
+    const f = t.f ?? 2, s0 = clamp(sus.base + sus.perClass * f, sus.base, sus.max), kmR = dRiver[h.i] * kmHex, kmS = dStream[h.i] * kmHex, kmC = Math.max(0, dSea[h.i] - .5) * kmHex;
+    const coastal = h.d.zones.includes('coastal'), zs = h.d.zones;
+    const fx = {
+      base: classScore(f),
+      river: hm.riverMajor.amp * s0 * Math.exp(-kmR / hm.riverMajor.decayKm),
+      stream: hm.stream.amp * s0 * Math.exp(-kmS / hm.stream.decayKm),
+      surge: hm.surge.amp * (coastal ? hm.surge.coastalZone : hm.surge.elsewhere) * Math.exp(-kmC / hm.surge.decayKm),
+      flash: hm.flash.terrains.includes(h.t) && hm.flash.zones.some(z => zs.includes(z)) ? hm.flash.amp : 0,
+      recent: hm.recent.amp * h.d.recent
+    };
+    h.fx = fx;
+    const salt = coastal ? hm.salinity.foodPenalty * Math.exp(-kmC / hm.salinity.decayKm) : 0;
     h.v = {
       pop: clamp((1 - dw) * Math.min(10, t.pop + ci) + dw * h.d.dens, 0, 10),
-      food: clamp(t.food + (h.stream ? .5 : 0) - ci * .12, 0, 10),
+      food: clamp(t.food + (h.stream ? .5 : 0) - ci * .12 - salt, 0, 10),
       ind: Math.min(10, ind),
-      flood: Math.min(10, t.flood + (h.stream ? 2 : 0))
+      flood: clamp(fx.base + fx.river + fx.stream + fx.surge + fx.flash + fx.recent, 0, 10)
     };
   }
 
@@ -163,7 +213,7 @@ function buildWorld(D) {
   const agg = (o, hs) => {
     let sx = 0, sy = 0, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const av = { pop: 0, food: 0, ind: 0, flood: 0 };
     for (const h of hs) { sx += h.x; sy += h.y; x0 = Math.min(x0, h.x); x1 = Math.max(x1, h.x); y0 = Math.min(y0, h.y); y1 = Math.max(y1, h.y); for (const k in av) av[k] += h.v[k]; }
-    const n = hs.length; for (const k in av) av[k] /= n;
+    const n = hs.length; for (const k in av) av[k] /= n; o.avgBase = hs.reduce((a, h) => a + h.fx.base, 0) / n;
     let b = null, bd = 1e9; for (const h of hs) { const d = (h.x - sx / n) ** 2 + (h.y - sy / n) ** 2; if (d < bd) { bd = d; b = h; } }
     o.avg = av; o.ax = b.x; o.ay = b.y; o.box = { x0, y0, x1, y1 }; o.tiles = n;
   };
@@ -183,7 +233,7 @@ function buildWorld(D) {
   });
 
   return {
-    meta, T, R, HW, MW, MH, vw: meta.map.viewWidth, vh: meta.map.viewHeight, P, ll, hexes, land, sea, rivH, grid, rivers: rv, places, dists, distBy, divs, divBy, res,
+    meta, T, R, HW, MW, MH, vw: meta.map.viewWidth, vh: meta.map.viewHeight, P, ll, hexes, land, sea, rivH, grid, rivers: rv, hz: HZ, places, dists, distBy, divs, divBy, res,
     PD, PV, DP, VP, PCO, PMAIN, PHOLE, lenses: D.lenses, lensBy: Object.fromEntries(D.lenses.map(l => [l.id, l])),
     totalPop: dists.reduce((a, d) => a + d.pop2022, 0), totalArea: dists.reduce((a, d) => a + d.areaKm2, 0),
     resCats: [...new Set(res.map(r => r.category))]
@@ -196,11 +246,13 @@ const st = {
   lens: 'terrain', theme: document.documentElement.dataset.theme || 'dark',
   showRes: true, resCats: new Set(), showNames: true, showBorders: true,
   selD: null, selV: null, selRes: null, selHex: null, hovHex: null, hovRes: null,
-  rankOpen: false, rankMode: 'dist', rankMetric: null
+  rankOpen: false, rankMode: 'dist', rankMetric: null, perf: 'auto'
 };
 let W = 0, H = 0, dpr = 1, s = 1, ox = 0, oy = 0, fitS = 1, dirty = false, anim = null, C = {};
 let banners = [], resHits = [];
-const cv = $('#map'), g = cv.getContext('2d'), mini = $('#mini'), mg = mini.getContext('2d');
+const cv = $('#map'), mainCtx = cv.getContext('2d', { alpha: false }), mini = $('#mini'), mg = mini.getContext('2d');
+let g = mainCtx;                                    // current 2D context (main canvas, or the base layer while it paints)
+const ST = { lite: false };                        // performance flags
 let miniBase = null, miniOn = true;
 
 /* ───────────────────────── camera ───────────────────────── */
@@ -243,12 +295,20 @@ function readColors() {
   const cs = getComputedStyle(document.documentElement);
   C = { bg: cs.getPropertyValue('--bg').trim(), ink: cs.getPropertyValue('--ink').trim(), acc: cs.getPropertyValue('--acc').trim(), panel: cs.getPropertyValue('--panel').trim(), line: cs.getPropertyValue('--line').trim() };
 }
-function hexColor(h) {
-  const L = st.lens; let c = h.cc[L]; if (c) return c;
-  const ln = WD.lensBy[L];
-  if (ln.kind === 'terrain') { const t = WD.T[h.t].hsl; c = `hsl(${t[0]},${t[1]}%,${t[2] + (h.j - .5) * 7}%)`; }
-  else if (ln.kind === 'political') c = `hsl(${h.d.div.hue},46%,${27 + (h.d.idx % 3) * 6 + (h.j - .5) * 4}%)`;
-  else c = `hsl(${ln.hue},55%,${14 + h.v[L] * 4.6 + (h.j - .5) * 2}%)`;
+/* Rendering is split in two so interaction stays cheap on slow devices:
+     1. BASE  – sea, land, rivers, glyphs, borders. Drawn with a handful of batched Path2D fills into an offscreen
+                bitmap (viewport + 20 % margin). Re-rendered only when the lens / theme / focus changes or after a
+                zoom/pan settles.
+     2. FRAME – blit the bitmap (scaled/translated while you gesture), then selection outlines, labels, minimap. */
+const J_Q = 5;                                                         // jitter quantised to 5 shades → colours batch well
+const jit = h => Math.min(J_Q - 1, Math.floor(h.j * J_Q)) / (J_Q - 1) - .5;
+function hexColor(h, L = st.lens) {
+  let c = h.cc[L]; if (c) return c;
+  const ln = WD.lensBy[L], j = jit(h);
+  if (ln.kind === 'terrain') { const t = WD.T[h.t].hsl; c = `hsl(${t[0]},${t[1]}%,${+(t[2] + j * 7).toFixed(1)}%)`; }
+  else if (ln.kind === 'zones') { const z = WD.hz.zones[h.d.zone]; c = `hsl(${z.hue},${z.s}%,${+(z.l + j * 4).toFixed(1)}%)`; }
+  else if (ln.kind === 'political') c = `hsl(${h.d.div.hue},46%,${+(27 + (h.d.idx % 3) * 6 + j * 4).toFixed(1)}%)`;
+  else c = `hsl(${ln.hue},55%,${+(14 + h.v[L] * 4.6 + j * 2).toFixed(1)}%)`;
   return h.cc[L] = c;
 }
 const tName = h => h.stream ? `River · ${WD.T[h.t].name}` : WD.T[h.t].name;
@@ -257,58 +317,116 @@ function hp(x, y, k = 1) { const R = WD.R * k; g.beginPath(); for (let i = 0; i 
 function inFocus(h) { return st.selD ? h.d === st.selD : st.selV ? h.d.div === st.selV : null; }
 function resVisible(r) { return st.showRes && st.resCats.has(r.category); }
 
-function requestDraw() { if (!dirty) { dirty = true; requestAnimationFrame(() => { if (dirty) draw(); }); } }
-function draw() {
-  dirty = false;
-  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
-  g.setTransform(dpr * s, 0, 0, dpr * s, dpr * ox, dpr * oy);
-  const R = WD.R, x0 = -ox / s - 2 * R, x1 = (W - ox) / s + 2 * R, y0 = -oy / s - 2 * R, y1 = (H - oy) / s + 2 * R, light = st.theme === 'light';
-  const vis = h => h.x > x0 && h.x < x1 && h.y > y0 && h.y < y1;
-  const px = n => n / s;
+/* ---- static geometry, built once ---- */
+const cache = { ready: false, lens: new Map(), focus: { key: null } };
+const hexAdd = (p, x, y) => { const R = WD.R; for (let i = 0; i < 6; i++) { const X = x + OFF[i][0] * R, Y = y + OFF[i][1] * R; i ? p.lineTo(X, Y) : p.moveTo(X, Y); } p.closePath(); };
+function buildStatic() {
+  const c = cache; c.sea = [new Path2D(), new Path2D(), new Path2D()]; c.seaEdge = new Path2D(); c.landEdge = new Path2D(); c.rivEdge = new Path2D(); c.stream = new Path2D();
+  c.glyph = { peak: new Path2D(), dots: new Path2D(), dot: new Path2D(), wave: new Path2D(), waveL: new Path2D() };
+  for (const h of WD.sea) { hexAdd(c.sea[Math.min(2, Math.floor(h.j * 3))], h.x, h.y); hexAdd(c.seaEdge, h.x, h.y); }
+  for (const h of WD.land) {
+    const riv = h.t === 'river'; hexAdd(riv ? c.rivEdge : c.landEdge, h.x, h.y); if (h.stream) hexAdd(c.stream, h.x, h.y);
+    if (riv) continue; const k = h.stream ? 'waveL' : WD.T[h.t].glyph; if (!k) continue; const p = c.glyph[k], x = h.x, y = h.y, u = .55;
+    if (k === 'peak') { p.moveTo(x, y - 4 * u); p.lineTo(x + 4 * u, y + 3 * u); p.lineTo(x - 4 * u, y + 3 * u); p.closePath(); }
+    else if (k === 'dots') for (const [a, b] of [[-3, 0], [2, -2], [2, 3]]) { p.moveTo(x + a * u + 1.5 * u, y + b * u); p.arc(x + a * u, y + b * u, 1.5 * u, 0, 7); }
+    else if (k === 'dot') { p.moveTo(x + 2 * u, y); p.arc(x, y, 2 * u, 0, 7); }
+    else { p.moveTo(x - 4 * u, y); p.quadraticCurveTo(x - 2 * u, y - 2 * u, x, y); p.quadraticCurveTo(x + 2 * u, y + 2 * u, x + 4 * u, y); }
+  }
+  c.ready = true;
+}
+function landBatch(L) {                                                // colour → Path2D, per lens
+  let b = cache.lens.get(L); if (b) return b; b = { land: new Map(), riv: new Map() };
+  for (const h of WD.land) { const m = h.t === 'river' ? b.riv : b.land, col = hexColor(h, L); let p = m.get(col); if (!p) m.set(col, p = new Path2D()); hexAdd(p, h.x, h.y); }
+  cache.lens.set(L, b); return b;
+}
+const focusKey = () => st.selD ? 'd:' + st.selD.name : st.selV ? 'v:' + st.selV.name : '';
+function focusPaths() {
+  const key = focusKey();
+  if (cache.focus.key === key) return cache.focus;
+  const f = { key, dim: new Path2D(), dimR: new Path2D(), hi: new Path2D(), hiR: new Path2D() };
+  if (key) for (const h of WD.land) { const inn = inFocus(h), r = h.t === 'river'; hexAdd(inn ? (r ? f.hiR : f.hi) : (r ? f.dimR : f.dim), h.x, h.y); }
+  return cache.focus = f;
+}
 
-  // sea
-  g.lineWidth = .6; g.strokeStyle = light ? 'rgba(20,50,80,.10)' : 'rgba(0,0,0,.2)';
-  for (const h of WD.sea) { if (!vis(h)) continue; hp(h.x, h.y); g.fillStyle = light ? `hsl(205,45%,${68 + h.j * 4}%)` : `hsl(208,40%,${22 + h.j * 3}%)`; g.fill(); g.stroke(); }
-  // shallow-water glow
-  g.save(); g.lineJoin = 'round'; g.strokeStyle = light ? 'rgba(255,255,255,.6)' : 'rgba(120,190,235,.2)'; g.lineWidth = clamp(px(18), 1.5, 10); g.stroke(WD.PCO); g.restore();
-
-  // water base under the land: the hand-drawn river/estuary cut-outs show through as river-blue
-  const rc = WD.T.river.hsl; g.fillStyle = `hsl(${rc[0]},${rc[1]}%,${rc[2]}%)`; g.fill(WD.PMAIN);
-  // land (clipped to the hand-drawn coastline), then major-river tiles on top (clipped to the outer coast only)
-  const ln = WD.lensBy[st.lens], tint = ln.kind === 'terrain' ? .62 : ln.id === 'flood' ? .3 : 0;
-  const drawLand = h => {
-    hp(h.x, h.y); g.fillStyle = hexColor(h); g.fill();
-    if (h.stream && tint) { g.fillStyle = `rgba(72,150,214,${tint})`; g.fill(); }
-    const f = inFocus(h);
-    if (f === false) { g.fillStyle = 'rgba(8,14,22,.42)'; g.fill(); } else if (f === true) { g.fillStyle = 'rgba(255,255,255,.1)'; g.fill(); }
-    g.strokeStyle = 'rgba(0,0,0,.2)'; g.lineWidth = .6; g.stroke();
-    const gl = ln.kind === 'terrain' && (h.stream ? 'wave' : WD.T[h.t].glyph);
-    if (gl) drawGlyph(h, gl, h.stream);
-  };
-  g.save(); g.clip(WD.PCO, 'evenodd'); for (const h of WD.land) if (h.t !== 'river' && vis(h)) drawLand(h); g.restore();
-  g.save(); g.clip(WD.PMAIN); for (const h of WD.rivH) if (vis(h)) drawLand(h); g.restore();
-
+/* ---- base layer ---- */
+const base = { cv: document.createElement('canvas'), ok: false, key: '', t: 0, s: 1, ox: 0, oy: 0, mx: 0, my: 0, dpr: 1 };
+base.ctx = base.cv.getContext('2d');
+const baseKey = () => [st.lens, st.theme, ST.lite, focusKey(), st.showBorders, W, H, dpr].join('|');
+function renderBase() {
+  const t0 = performance.now(); if (!cache.ready) buildStatic();
+  const b = base, mx = Math.round(W * .2), my = Math.round(H * .2), k = Math.min(dpr, Math.sqrt(6e6 / ((W + 2 * mx) * (H + 2 * my))));
+  b.dpr = k; b.mx = mx; b.my = my; const cw = Math.round((W + 2 * mx) * k), ch = Math.round((H + 2 * my) * k);
+  if (b.cv.width !== cw || b.cv.height !== ch) { b.cv.width = cw; b.cv.height = ch; }
+  const saved = g; g = b.ctx; focusPaths();
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = C.bg; g.fillRect(0, 0, cw, ch);
+  g.setTransform(k * s, 0, 0, k * s, k * (ox + mx), k * (oy + my));
+  paintBase(); g = saved;
+  b.s = s; b.ox = ox; b.oy = oy; b.key = baseKey(); b.ok = true; b.t = performance.now();
+  b.cost = b.t - t0;
+  // slow device? switch to Lite once, automatically (unless the user pinned a mode)
+  if (st.perf === 'auto' && !ST.lite && b.cost > 90 && !renderBase.warned) { renderBase.warned = true; applyPerf('lite', true); }
+}
+function paintBase() {
+  const R = WD.R, hexPx = R * s, light = st.theme === 'light', px = n => n / s, ln = WD.lensBy[st.lens], lite = ST.lite;
   g.lineJoin = 'round'; g.lineCap = 'round';
+  // sea
+  for (let q = 0; q < 3; q++) { g.fillStyle = light ? `hsl(205,45%,${68 + 4 * (q + .5) / 3}%)` : `hsl(208,40%,${22 + 3 * (q + .5) / 3}%)`; g.fill(cache.sea[q]); }
+  if (!lite && hexPx >= 6.5) { g.lineWidth = .6; g.strokeStyle = light ? 'rgba(20,50,80,.10)' : 'rgba(0,0,0,.2)'; g.stroke(cache.seaEdge); }
+  if (!lite) { g.strokeStyle = light ? 'rgba(255,255,255,.6)' : 'rgba(120,190,235,.2)'; g.lineWidth = clamp(px(18), 1.5, 10); g.stroke(WD.PCO); }
+  // water base (hand-drawn cut-outs show through as river-blue)
+  const rc = WD.T.river.hsl; g.fillStyle = `hsl(${rc[0]},${rc[1]}%,${rc[2]}%)`; g.fill(WD.PMAIN);
+  const lb = landBatch(st.lens), f = cache.focus, tint = ln.kind === 'terrain' ? .62 : ln.id === 'flood' ? .3 : 0;
+  const edge = hexPx >= (lite ? 9 : 6.5), glyphs = ln.kind === 'terrain' && hexPx >= (lite ? 7 : 4.5);
+  // land (clipped to the coastline, even-odd so the hand-drawn water bodies stay open)
+  g.save(); g.clip(WD.PCO, 'evenodd');
+  for (const [col, p] of lb.land) { g.fillStyle = col; g.fill(p); }
+  if (tint) { g.fillStyle = `rgba(72,150,214,${tint})`; g.fill(cache.stream); }
+  if (f.key) { g.fillStyle = 'rgba(8,14,22,.42)'; g.fill(f.dim); g.fillStyle = 'rgba(255,255,255,.1)'; g.fill(f.hi); }
+  if (edge) { g.lineWidth = .6; g.strokeStyle = 'rgba(0,0,0,.2)'; g.stroke(cache.landEdge); }
+  if (glyphs) {
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.strokeStyle = 'rgba(0,0,0,.28)'; g.fill(cache.glyph.peak); g.fill(cache.glyph.dots); g.fill(cache.glyph.dot);
+    g.lineWidth = .5; g.strokeStyle = 'rgba(235,248,255,.8)'; g.stroke(cache.glyph.waveL); g.strokeStyle = 'rgba(0,0,0,.28)'; g.stroke(cache.glyph.wave);
+  }
+  g.restore();
+  // major rivers on top (clipped to the outer coast only)
+  g.save(); g.clip(WD.PMAIN);
+  for (const [col, p] of lb.riv) { g.fillStyle = col; g.fill(p); }
+  if (f.key) { g.fillStyle = 'rgba(8,14,22,.42)'; g.fill(f.dimR); g.fillStyle = 'rgba(255,255,255,.1)'; g.fill(f.hiR); }
+  if (edge) { g.lineWidth = .6; g.strokeStyle = 'rgba(0,0,0,.2)'; g.stroke(cache.rivEdge); }
+  g.restore();
   if (st.showBorders) {
     g.lineWidth = px(.8); g.strokeStyle = 'rgba(255,255,255,.2)'; g.stroke(WD.PD);
     g.lineWidth = px(1.6); g.strokeStyle = 'rgba(255,255,255,.6)'; g.stroke(WD.PV);
   }
   g.lineWidth = px(1); g.strokeStyle = 'rgba(190,225,255,.35)'; g.stroke(WD.PHOLE);
   g.lineWidth = px(2.4); g.strokeStyle = 'rgba(242,193,78,.95)'; g.stroke(WD.PMAIN);
+}
+function baseStatus() {
+  const b = base; if (!b.ok || b.key !== baseKey()) return 'invalid';
+  const k = s / b.s; if (k < .7 || k > 1.45) return 'stale';
+  const tx = ox - k * b.ox, ty = oy - k * b.oy;                         // viewport corners in base-screen coords
+  if ((0 - tx) / k < -b.mx || (W - tx) / k > W + b.mx || (0 - ty) / k < -b.my || (H - ty) / k > H + b.my) return 'stale';
+  return 'ok';
+}
+const needsFresh = () => { const b = base, k = s / b.s; return Math.abs(k - 1) > .03 || Math.abs(ox - b.ox) > b.mx * .5 || Math.abs(oy - b.oy) > b.my * .5; };
+let idleT = 0;
+function requestDraw() { if (!dirty) { dirty = true; requestAnimationFrame(() => { if (dirty) draw(); }); } }
+function draw() {
+  dirty = false;
+  const status = baseStatus();
+  if (status === 'invalid' || (status === 'stale' && performance.now() - base.t > 160)) renderBase();
+  g = mainCtx; const b = base, k = s / b.s;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = C.bg; g.fillRect(0, 0, cv.width, cv.height);
+  g.setTransform(dpr * k, 0, 0, dpr * k, dpr * (ox - k * b.ox), dpr * (oy - k * b.oy));
+  g.drawImage(b.cv, -b.mx, -b.my, b.cv.width / b.dpr, b.cv.height / b.dpr);
+  // overlay: selection outlines + hover (world transform)
+  g.setTransform(dpr * s, 0, 0, dpr * s, dpr * ox, dpr * oy); g.lineJoin = 'round'; g.lineCap = 'round';
+  const px = n => n / s;
   if (st.selV) { g.lineWidth = px(3.2); g.strokeStyle = '#fff'; g.stroke(WD.VP.get(st.selV)); }
   if (st.selD) { g.lineWidth = px(2.8); g.strokeStyle = '#fff'; g.stroke(WD.DP.get(st.selD)); }
   for (const [h, col] of [[st.hovHex, '#fff'], [st.selHex, C.acc]]) if (h && !h.sea) { hp(h.x, h.y); g.strokeStyle = col; g.lineWidth = px(1.8); g.stroke(); }
-
-  drawLabels();
-  drawMini();
-}
-function drawGlyph(h, kind, light) {
-  g.save(); g.translate(h.x, h.y); g.scale(.55, .55); g.fillStyle = g.strokeStyle = light ? 'rgba(235,248,255,.8)' : 'rgba(0,0,0,.28)';
-  if (kind === 'peak') { g.beginPath(); g.moveTo(0, -4); g.lineTo(4, 3); g.lineTo(-4, 3); g.fill(); }
-  else if (kind === 'dots') for (const [a, b] of [[-3, 0], [2, -2], [2, 3]]) { g.beginPath(); g.arc(a, b, 1.5, 0, 7); g.fill(); }
-  else if (kind === 'wave') { g.lineWidth = .9; g.beginPath(); g.moveTo(-4, 0); g.quadraticCurveTo(-2, -2, 0, 0); g.quadraticCurveTo(2, 2, 4, 0); g.stroke(); }
-  else { g.beginPath(); g.arc(0, 0, 2, 0, 7); g.fill(); }
-  g.restore();
+  drawLabels(); drawMini();
+  clearTimeout(idleT); idleT = setTimeout(() => { if (needsFresh()) { renderBase(); requestDraw(); } }, 150);   // crisp again once things settle
 }
 
 /* labels in screen space, with simple collision avoidance */
@@ -435,6 +553,20 @@ const BARS = [['pop', 'Settlement', 42], ['food', 'Food', 110], ['ind', 'Industr
 const bar = (label, v, hue, on) => `<div class="bar${on ? ' on' : ''}" style="--h:${hue}"><span>${label}</span><i><u style="width:${clamp(v, 0, 10) * 10}%"></u></i><b>${(+v).toFixed(1)}</b></div>`;
 const stat = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
 const avgBars = av => BARS.map(([k, n, h]) => bar(n, av[k], h, st.lens === k)).join('');
+const fClass = v => { const c = WD.hz.inundationClasses; return v >= 8.5 ? c[4] : v >= 6.25 ? c[3] : v >= 4 ? c[2] : v >= 2 ? c[1] : c[0]; };
+const evDate = ev => new Date(ev.date + (ev.date.length === 7 ? '-15' : '')).toLocaleDateString('en', { month: 'short', year: 'numeric' });
+function hazardSection(d) {
+  const Z = WD.hz.zones, fc = fClass(d.avgBase), ids = d.zones.length ? d.zones : ['other'];
+  let h = `<h3>Flood & hazard profile</h3><div class="chips">${ids.map(id => `<span class="chip static" style="border-color:hsl(${Z[id].hue} ${Z[id].s}% ${Z[id].l + 18}%)" title="${esc(Z[id].risks.join(', '))}"><i class="dot" style="background:hsl(${Z[id].hue} ${Z[id].s}% ${Z[id].l + 8}%)"></i>${esc(Z[id].name)}</span>`).join('')}</div>`;
+  h += `<div class="sub" style="margin-top:6px">Typical flooding <b>${fc.id} · ${esc(fc.name)}</b> (${esc(fc.text)}). Modelled exposure ${d.avg.flood.toFixed(1)}/10 · risks: ${esc(Z[ids[0]].risks.join(', '))}</div>`;
+  if (d.events.length) h += `<div class="evts">${[...d.events].sort((a, b) => b.ev.date.localeCompare(a.ev.date)).map(e => `<a class="evt ${e.level}" href="${esc(e.ev.source)}" target="_blank" rel="noopener" title="${esc(e.ev.summary)}"><b>${evDate(e.ev)}</b> ${esc(e.ev.name)} <em>${e.level === 'warning' ? 'alert' : e.level}</em></a>`).join('')}</div>`;
+  else h += `<div class="sub" style="margin-top:4px">No 2024–26 flood events recorded in the dataset.</div>`;
+  return h;
+}
+function fluxLine(h) {
+  const x = h.fx, f = fClass(x.base), bit = (n, v) => v >= .15 ? `<span>${n} <b>+${v.toFixed(1)}</b></span>` : '';
+  return `<div class="sub" style="margin-top:6px">Typical: ${f.id} · ${esc(f.name)} — ${esc(f.text)}</div><div class="terms"><span>land <b>${x.base.toFixed(1)}</b></span>${bit('river', x.river)}${bit('tributary', x.stream)}${bit('surge', x.surge)}${bit('flash', x.flash)}${bit('recent', x.recent)}</div>`;
+}
 const chip = (act, id, label, on) => `<button class="chip${on ? ' on' : ''}" data-act="${act}" data-id="${esc(id)}">${label}</button>`;
 
 function renderPanel() {
@@ -471,11 +603,11 @@ function panelDistrict(d, hex) {
   <div class="sub">${d.name === v.name ? 'Division capital · ' : ''}District · ${esc(v.name)} division</div>
   <div class="stats">${stat(fmtPop(d.pop2022), 'People, 2022')}${stat(fmtNum(d.areaKm2), 'km²')}${stat(fmtNum(d.density), 'per km²')}</div>
   <div class="rankline">#${d.rankPop} of ${n} by population · #${d.rankDens} by density</div>
-  <h3>Tile averages</h3>${avgBars(d.avg)}`;
+  <h3>Tile averages</h3>${avgBars(d.avg)}${hazardSection(d)}`;
   for (const p of d.cityPlaces) h += `<h3>${esc(p.name)}${p.capital ? ' · national capital' : ''}</h3><div class="sub">Metro ≈ ${p.pop} M</div>${bar('Food', p.F, 110)}${bar('Industry', p.I, 14)}${bar('Trade', p.G, 42)}<p>${esc(p.note)}</p>`;
   if (d.res.length) h += `<h3>Resources</h3><div class="chips">${d.res.map(r => chip('res', r.id, `${r.icon} ${esc(r.name)}`, st.selRes === r)).join('')}</div>`;
   if (d.nbr.size) h += `<h3>Neighbours</h3><div class="chips">${[...d.nbr].sort((a, b) => a.name.localeCompare(b.name)).map(o => chip('dist', o.name, esc(o.name))).join('')}</div>`;
-  if (hex) h += `<h3>Selected tile</h3><div class="sub">${esc(tName(hex))} · ${hex.la.toFixed(2)}°N ${hex.lo.toFixed(2)}°E</div>${avgBars(hex.v)}`;
+  if (hex) h += `<h3>Selected tile</h3><div class="sub">${esc(tName(hex))} · ${hex.la.toFixed(2)}°N ${hex.lo.toFixed(2)}°E</div>${avgBars(hex.v)}${fluxLine(hex)}`;
   return h;
 }
 function panelResource(r) {
@@ -487,7 +619,7 @@ function panelResource(r) {
 /* ───────────────────────── lens bar & legend ───────────────────────── */
 function renderBar() {
   $('#bar').innerHTML = WD.lenses.map(l => {
-    const sw = l.kind === 'scalar' ? `<i style="background:hsl(${l.hue} 55% 46%)"></i>` : l.kind === 'political' ? '<i style="background:conic-gradient(#d4743c,#9a48c2,#3fa56a,#3aa7a0,#c9a92f,#c24b86,#7bb23a,#5a54d6)"></i>' : '<i style="background:linear-gradient(135deg,#6a9e3e,#9c8a4a,#3b6ea8)"></i>';
+    const sw = l.kind === 'scalar' ? `<i style="background:hsl(${l.hue} 55% 46%)"></i>` : l.kind === 'zones' ? '<i style="background:conic-gradient(#3a98a8,#4f56bf,#a5612e,#b09a2b,#4a7e5c)"></i>' : l.kind === 'political' ? '<i style="background:conic-gradient(#d4743c,#9a48c2,#3fa56a,#3aa7a0,#c9a92f,#c24b86,#7bb23a,#5a54d6)"></i>' : '<i style="background:linear-gradient(135deg,#6a9e3e,#9c8a4a,#3b6ea8)"></i>';
     return `<button data-lens="${l.id}" aria-pressed="${l.id === st.lens}">${sw}${esc(l.name)}<span class="k">${l.key}</span></button>`;
   }).join('');
 }
@@ -500,6 +632,7 @@ function setLens(id) {
 function renderLegend() {
   const l = WD.lensBy[st.lens], el = $('#legend'); let h = '';
   if (l.kind === 'scalar') h = `<h4>${esc(l.label)}</h4><div class="ramp" style="background:linear-gradient(90deg,hsl(${l.hue} 55% 14%),hsl(${l.hue} 55% 60%))"></div><div class="ends"><span>${esc(l.low)}</span><span>${esc(l.high)}</span></div>`;
+  else if (l.kind === 'zones') h = `<h4>Delta Plan 2100 hazards</h4><div class="sws one">${WD.hz.zonePriority.map(id => { const z = WD.hz.zones[id]; return `<button><i style="background:hsl(${z.hue} ${z.s}% ${z.l}%)"></i>${esc(z.name)}</button>`; }).join('')}</div>`;
   else if (l.kind === 'political') h = `<h4>Divisions</h4><div class="sws">${WD.divs.map(v => `<button data-act="div" data-id="${esc(v.name)}"><i style="background:hsl(${v.hue} 46% 36%)"></i>${esc(v.name)}</button>`).join('')}</div>`;
   else h = `<h4>Terrain</h4><div class="sws">${Object.entries(WD.T).map(([k, t]) => `<button><i style="background:hsl(${t.hsl[0]},${t.hsl[1]}%,${t.hsl[2]}%)"></i>${esc(t.name)}</button>`).join('')}</div>`;
   el.innerHTML = h;
@@ -545,11 +678,15 @@ function renderLayers() {
   <div class="chips" style="margin:2px 0 8px 25px">${WD.resCats.map(c => `<button class="chip${st.resCats.has(c) ? ' on' : ''}" data-rc="${c}">${c}</button>`).join('')}</div>
   <label class="sw2"><input type="checkbox" id="lyNames" ${st.showNames ? 'checked' : ''}> City banners &amp; names</label>
   <label class="sw2"><input type="checkbox" id="lyBord" ${st.showBorders ? 'checked' : ''}> District &amp; division borders</label>
+  <h3 style="margin-top:12px">Performance</h3>
+  <div class="seg" role="group" aria-label="Performance mode" style="margin-bottom:2px">${['auto', 'full', 'lite'].map(m => `<button data-perf="${m}" aria-pressed="${st.perf === m}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div>
+  <div class="sub" style="margin-top:4px">${ST.lite ? 'Lite is on: lower resolution, no glow, fewer details.' : 'Full detail. Auto switches to Lite on slow devices.'}</div>
   <div class="btns"><button id="bCopy">Copy link to this view</button><button id="bExport">Download tiles as JSON</button></div>`;
   $('#lyRes', el).onchange = e => { st.showRes = e.target.checked; requestDraw(); };
   $('#lyNames', el).onchange = e => { st.showNames = e.target.checked; requestDraw(); };
   $('#lyBord', el).onchange = e => { st.showBorders = e.target.checked; requestDraw(); };
   el.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => { const c = b.dataset.rc; st.resCats.has(c) ? st.resCats.delete(c) : st.resCats.add(c); b.classList.toggle('on'); requestDraw(); });
+  el.querySelectorAll('[data-perf]').forEach(b => b.onclick = () => setPerfPref(b.dataset.perf));
   $('#bCopy', el).onclick = copyLink; $('#bExport', el).onclick = exportTiles;
 }
 function toggleLayers(open) {
@@ -570,7 +707,7 @@ function exportTiles() {
 
 /* ───────────────────────── help modal ───────────────────────── */
 function renderHelp() {
-  const keys = [['Drag · wheel · pinch', 'Pan and zoom'], ['Click', 'Inspect a tile, district, city or resource'], ['<kbd>/</kbd>', 'Search'], ['<kbd>1</kbd>–<kbd>6</kbd>', 'Switch lens'], ['<kbd>R</kbd>', 'Toggle resources'], ['<kbd>B</kbd>', 'Rankings'],
+  const keys = [['Drag · wheel · pinch', 'Pan and zoom'], ['Click', 'Inspect a tile, district, city or resource'], ['<kbd>/</kbd>', 'Search'], ['<kbd>1</kbd>–<kbd>7</kbd>', 'Switch lens'], ['<kbd>R</kbd>', 'Toggle resources'], ['<kbd>B</kbd>', 'Rankings'],
     ['<kbd>←↑↓→</kbd>', 'Pan'], ['<kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd>', 'Zoom in · out · reset'], ['<kbd>T</kbd>', 'Light / dark'], ['<kbd>Esc</kbd>', 'Clear selection']];
   $('#help').innerHTML = `<div class="card"><button class="btn ic close" data-act="helpclose" aria-label="Close help">${ICON.close}</button>
   <h2>★ bdciv</h2><div class="sub">Bangladesh drawn like a 4X strategy map.</div>
@@ -634,7 +771,8 @@ function tipShow(x, y, html) { const t = $('#tip'); t.innerHTML = html; t.style.
 const tipHide = () => { $('#tip').style.display = 'none'; };
 function hoverInfo(h) {
   if (h.sea) return `<b>Bay of Bengal</b>`;
-  const ln = WD.lensBy[st.lens], v = ln.kind === 'scalar' ? ` · ${esc(ln.label)} ${h.v[st.lens].toFixed(1)}/10` : '';
+  const ln = WD.lensBy[st.lens];
+  const v = ln.kind === 'scalar' ? ` · ${esc(ln.label)} ${h.v[st.lens].toFixed(1)}/10` : ln.kind === 'zones' ? ` · ${esc(WD.hz.zones[h.d.zone].name)}` : '';
   return `<b>${esc(h.d.name)}</b><span>${esc(h.d.div.name)} · ${esc(tName(h))}${v}</span>`;
 }
 function setupPointer() {
@@ -712,6 +850,22 @@ function setupKeys() {
 }
 
 /* ───────────────────────── theme & layout ───────────────────────── */
+/* ───────────────────────── performance mode ───────────────────────── */
+function detectLite() {
+  const mem = navigator.deviceMemory, cores = navigator.hardwareConcurrency;
+  return !!((mem && mem <= 4) || (cores && cores <= 4) || matchMedia('(prefers-reduced-data: reduce)').matches);
+}
+function applyPerf(mode, auto) {
+  const lite = mode === 'lite'; if (ST.lite === lite) return;
+  ST.lite = lite; document.body.classList.toggle('lite', lite);
+  if (auto) toast('Lite mode on for smoother performance (change it in Layers)');
+  if (WD) { setTimeout(size, 0); }
+}
+function setPerfPref(p) {
+  st.perf = p; try { localStorage.setItem('bdciv.perf', p); } catch (e) { }
+  renderBase.warned = p !== 'auto'; applyPerf(p === 'auto' ? (detectLite() ? 'lite' : 'full') : p);
+  renderLayers(); base.ok = false; requestDraw();
+}
 function setTheme(t) {
   st.theme = t; document.documentElement.dataset.theme = t; try { localStorage.setItem('bdciv.theme', t); } catch (e) { }
   const m = $('meta[name=theme-color]'); if (m) m.content = t === 'light' ? '#dce7ef' : '#131e2a';
@@ -719,7 +873,7 @@ function setTheme(t) {
 }
 function size() {
   const prev = WD && W ? camGet() : null;
-  W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio || 1, 3);
+  W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio || 1, ST.lite ? 1.25 : 2); base.ok = false;
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   const oldFit = fitS; computeFit();
   if (prev && Math.abs(oldFit - fitS) > 1e-6) camSet(prev.cx, prev.cy, prev.z * fitS);
@@ -781,12 +935,14 @@ async function boot() {
   try {
     WD = buildWorld(DATA);
     WD.resCats.forEach(c => st.resCats.add(c));
+    { let p = 'auto'; try { p = localStorage.getItem('bdciv.perf') || 'auto'; } catch (e) { } st.perf = p;
+      ST.lite = p === 'lite' || (p === 'auto' && detectLite()); document.body.classList.toggle('lite', ST.lite); renderBase.warned = p !== 'auto'; }
     readColors(); renderHelp(); wireUI(); renderBar(); renderLegend(); renderLayers(); buildSearch();
     size(); fitView(0);
     if (!applyHash(false)) renderPanel();
     renderRank(); requestDraw(); syncHash();
     boot.classList.add('gone'); setTimeout(() => boot.remove(), 500);
-    window.bdciv = { world: WD, state: st, flyTo, selectDistrict, selectDivision, setLens };   // handy for the console
+    window.bdciv = { world: WD, state: st, flyTo, selectDistrict, selectDivision, setLens, draw: () => draw(), base, ST };   // handy for the console
   } catch (err) {
     console.error(err); boot.innerHTML = `<p><b>Something went wrong building the map.</b><br>${esc(err.message || err)}</p>`;
   }

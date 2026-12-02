@@ -16,8 +16,7 @@ canvas#map{position:fixed;inset:0;width:100%;height:100%;touch-action:none;curso
 canvas#map:active{cursor:grabbing}
 
 /* ---- shared surfaces ---- */
-.hud{background:color-mix(in srgb,var(--panel) 93%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
-  border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
+.hud{background:color-mix(in srgb,var(--panel) 96%,transparent);  border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
 .ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:34px;height:34px;padding:0 8px;background:transparent;border:1px solid transparent;border-radius:8px;cursor:pointer;color:var(--ink)}
 .btn:hover{background:var(--panel2);border-color:var(--line)}
@@ -171,3 +170,18 @@ body.drawer-open #legend,body.drawer-open #mini{display:none}
 }
 @media (max-height:620px) and (min-width:761px){#legend{display:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Lite mode: no shadows or motion on slow devices */
+body.lite .hud,body.lite #tip,body.lite #results,body.lite .modal .card{box-shadow:none}
+body.lite *{transition:none!important}
+
+/* hazard profile */
+.chip.static{cursor:default}.chip.static:hover{border-color:inherit}
+.chip .dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.evts{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.evt{display:block;padding:6px 9px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--mut);color:var(--ink);text-decoration:none;font-size:12.5px;line-height:1.35}
+.evt:hover{border-color:var(--acc)}
+.evt em{font-style:normal;float:right;color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.evt.severe{border-left-color:#d9534f}.evt.affected{border-left-color:#e8a23c}.evt.warning{border-left-color:#7aa7d9}
+.terms{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px;font-size:12px;color:var(--mut)}.terms b{color:var(--ink)}
+#legend .sws.one{grid-template-columns:1fr}

@@ -9,7 +9,7 @@ import json, os, re
 here = os.path.dirname(os.path.abspath(__file__))
 rd = lambda p: open(os.path.join(here, p), encoding='utf-8').read()
 
-names = ['meta', 'terrain', 'landmask', 'coastline', 'divisions', 'districts', 'cities', 'resources', 'lenses', 'rivers']
+names = ['meta', 'terrain', 'landmask', 'coastline', 'divisions', 'districts', 'cities', 'resources', 'lenses', 'rivers', 'hazards']
 data = {n: json.load(open(os.path.join(here, 'data', n + '.json'), encoding='utf-8')) for n in names}
 blob = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
 

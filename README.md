@@ -11,7 +11,8 @@ Hex terrain, 64 districts, city yields, lenses and resources, drawn like a 4X ma
 | file | contents |
 |---|---|
 | `meta.json` | projection, hex size, tuning knobs, sources, disclaimer |
-| `terrain.json` | terrain types (colour, food/flood/population base) + ordered lon/lat classification rules |
+| `terrain.json` | 13 land terrains (colour, food, population, typical flood class `f`) + 19 ordered classification rules (lon/lat bounds or polygons) |
+| `hazards.json` | inundation classes F0–F4, Delta Plan 2100 hazard zones, flood events 2022–2026, flood-model parameters |
 | `landmask.json` | 450×630 run-length-encoded mask (0 outside · 1 land · 2 river · 3 sea) |
 | `coastline.json` | hand-drawn coast and island rings (map units, even-odd) |
 | `divisions.json` | 8 divisions, capital, display hue |
@@ -29,7 +30,7 @@ The URL hash stores the camera and selection: `#at=<x>,<y>,<zoom>&lens=food&d=Dh
 Coordinates are map units (0–450 × 0–630); out-of-range values fall back to the default view.
 
 ## Keys
-`/` search · `1`–`6` lenses · `R` resources · `B` rankings · `T` theme · arrows pan · `+ − 0` zoom · `Esc` clear · `?` help
+`/` search · `1`–`7` lenses · `R` resources · `B` rankings · `T` theme · arrows pan · `+ − 0` zoom · `Esc` clear · `?` help
 
 ## Rivers
 Rivers are real hex tiles, traced from `tools/source_river_map.png`:
@@ -38,3 +39,13 @@ Rivers are real hex tiles, traced from `tools/source_river_map.png`:
 - The author's hand-drawn water cut-outs in the coastline are painted river-blue underneath.
 
 To regenerate (or swap in a better map): `python3 tools/rivers_from_image.py` (env `MAJOR_MIN_PX`, `MINOR_MIN_PX` tune sensitivity). `rivers.json` is only valid for the hex radius in `meta.json`.
+
+## Terrain & flood model (v2.1)
+- **Terrain** follows Bangladesh's physiographic units (Banglapedia / BARC): alluvial floodplain, high Ganges floodplain, piedmont, Tista floodplain, Barind tract, Madhupur tract, beel basins, haor basin, tidal delta, mangrove, Chattogram coastal plain, hills, mountains. Each has a typical **flood class** F0–F4 (highland … >300 cm), and the class mix is calibrated to the national land-type shares (≈29 % highland … 1.4 % very lowland).
+- **Flood exposure lens** = class score + major-river proximity + tributary proximity + tidal surge (coastal zone) + flash-flood term (haor / Hill Tracts) + recent events. Distances are measured over the hex grid from the traced river and sea tiles. All amplitudes live in `hazards.json → model`.
+- **Recent events** (2022 Sylhet–Sunamganj, Aug 2024 eastern, Jul 2026 south-east and Kurigram, Aug 2026 alerts) weight each district's exposure and appear, with links, in the inspector. Add an entry to `hazards.json → events` and reload.
+- **Hazards lens** (key 7): Delta Plan 2100 zones — Hill Tracts, haor, coastal, Barind/drought-prone, river systems & central plains.
+- Coastal districts also get a salinity penalty on food yield.
+
+## Performance
+The map is drawn into a cached bitmap with batched Path2D fills; per frame only the bitmap, outlines and labels are drawn. Pixel density is capped at 2×. **Layers → Performance**: *Auto* (default) switches to *Lite* on devices with ≤4 GB RAM / ≤4 cores or if a redraw takes >90 ms; *Lite* lowers resolution and drops glow, hex outlines and glyphs. On a 4×-throttled phone profile a scripted drag+zoom went from 87 frames over 50 ms (original) to 19 (full) / 14 (lite).
