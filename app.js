@@ -47,7 +47,7 @@ function buildWorld(D) {
   const ll = (x, y) => [pj.originLon + x / (K * XC), pj.originLat - y / K];
   const T = terrain.types;
 
-  // land mask (0 outside · 1 land · 2 river · 3 sea)
+  // land mask (0 outside · 1 land · 2 river-ish land · 3 sea) — rivers themselves now come from data/rivers.json
   const MW = landmask.width, MH = landmask.height, MK = new Uint8Array(MW * MH);
   { let p = 0; for (const [v, n] of landmask.rle) { MK.fill(v, p, p + n); p += n; } }
   const mk = (x, y) => { x = Math.round(x); y = Math.round(y); return x < 0 || y < 0 || x >= MW || y >= MH ? 0 : MK[y * MW + x]; };
@@ -56,24 +56,22 @@ function buildWorld(D) {
   const inR = (v, lo, hi) => (lo == null || v > lo) && (hi == null || v < hi);
   const terr = (lo, la) => { for (const r of terrain.rules) if (inR(lo, r.lonMin, r.lonMax) && inR(la, r.latMin, r.latMax)) return r.type; return terrain.default; };
 
-  // optional hand-sketched river lines (disabled by default)
-  const riv = D.rivers && D.rivers.enabled ? D.rivers.lines.map(l => l.map(p => P(...p))) : [];
-  const dseg = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1]; let t = ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1); t = clamp(t, 0, 1); return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy); };
-  const driv = (x, y) => { let m = 1e9; for (const r of riv) for (let i = 0; i < r.length - 1; i++) m = Math.min(m, dseg(x, y, r[i], r[i + 1])); return m; };
-
   // hex grid
   const hexes = [];
   for (let r = 0; r * 1.5 * R < MH + 10; r++) for (let c = 0; c * HW < MW + 10; c++) {
     const x = c * HW + (r & 1) * HW / 2, y = r * 1.5 * R, [lo, la] = ll(x, y);
     const n = [0, 0, 0, 0]; for (const [a, b] of S7) n[mk(x + a, y + b)]++;
     let h = null;
-    if (n[2] >= 3) h = { x, y, lo, la, t: 'river', j: hash(c, r) };
-    else if (n[1] + n[2] >= 2) h = { x, y, lo, la, t: terr(lo, la), j: .5 * hash(c, r) + .25 + .25 * Math.sin(lo * 9.1 + la * 6.3) * Math.cos(lo * 5.3 - la * 11.7) };
+    if (n[1] + n[2] >= 2) h = { x, y, lo, la, t: terr(lo, la), j: .5 * hash(c, r) + .25 + .25 * Math.sin(lo * 9.1 + la * 6.3) * Math.cos(lo * 5.3 - la * 11.7) };
     else if (n[3] >= 2) h = { x, y, lo, la, t: 'sea', j: hash(c, r), sea: true };
-    if (h) { h.r = r; h.c = c; h.cc = {}; h.riv = !h.sea && riv.length > 0 && driv(x, y) < R; hexes.push(h); }
+    if (h) { h.r = r; h.c = c; h.cc = {}; hexes.push(h); }
   }
   const grid = new Map(hexes.map(h => [h.r * 1000 + h.c, h]));
-  const land = hexes.filter(h => !h.sea), sea = hexes.filter(h => h.sea);
+  // rivers: hex tiles traced from the river-network map (data/rivers.json); [row, col, major]. Tiles on sea are ignored.
+  const rv = D.rivers || { tiles: [], labels: [] };
+  for (const [r, c, major] of rv.tiles) { const h = grid.get(r * 1000 + c); if (h && !h.sea) { if (major) h.t = 'river'; else h.stream = true; } }
+  const isWater = h => h.t === 'river';
+  const land = hexes.filter(h => !h.sea), sea = hexes.filter(h => h.sea), rivH = land.filter(h => h.t === 'river');
 
   // divisions & districts
   const divs = D.divisions.map((d, i) => ({ ...d, idx: i, districts: [], hexes: [] }));
@@ -83,7 +81,7 @@ function buildWorld(D) {
   dists.forEach(d => { d.div.districts.push(d); d.density = d.pop2022 / d.areaKm2; });
 
   // places = district seats + extra cities (e.g. the port of Mongla)
-  const nearestLand = (x, y) => { let b = null, bd = 1e9; for (const h of land) { if (h.t === 'river') continue; const d = (h.x - x) ** 2 + (h.y - y) ** 2; if (d < bd) { bd = d; b = h; } } return b; };
+  const nearestLand = (x, y) => { let b = null, bd = 1e9; for (const h of land) { if (isWater(h)) continue; const d = (h.x - x) ** 2 + (h.y - y) ** 2; if (d < bd) { bd = d; b = h; } } return b; };
   const cityBy = new Map(D.cities.map(c => [c.name, c]));
   const dflt = meta.defaults, places = [];
   const mkPlace = o => { const [x, y] = P(o.lon, o.lat), h = nearestLand(x, y); return { ...o, x: h.x, y: h.y, h }; };
@@ -132,9 +130,9 @@ function buildWorld(D) {
     }
     h.v = {
       pop: clamp((1 - dw) * Math.min(10, t.pop + ci) + dw * h.d.dens, 0, 10),
-      food: clamp(t.food + (h.riv ? terrain.riverTileFoodBonus : 0) - ci * .12, 0, 10),
+      food: clamp(t.food + (h.stream ? .5 : 0) - ci * .12, 0, 10),
       ind: Math.min(10, ind),
-      flood: Math.min(10, t.flood + (h.riv ? terrain.riverTileFloodBonus : 0))
+      flood: Math.min(10, t.flood + (h.stream ? 2 : 0))
     };
   }
 
@@ -152,8 +150,14 @@ function buildWorld(D) {
       else if (n.d !== h.d) { seg(PD); seg(DP.get(h.d)); h.d.nbr.add(n.d); }
     }
   }
-  const PCO = new Path2D();
-  for (const r of coastline.rings) { PCO.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) PCO.lineTo(r[i], r[i + 1]); PCO.closePath(); }
+  // coastline: PCO = every ring (even-odd clip); PMAIN = mainland + offshore islands; PHOLE = hand-drawn water bodies inside the mainland
+  const ring0 = coastline.rings[0];
+  const pip = (x, y, f) => { let c = false; for (let i = 0, j = f.length - 2; i < f.length; j = i, i += 2) { const a = f[i], b = f[i + 1], p = f[j], q = f[j + 1]; if ((b > y) !== (q > y) && x < (p - a) * (y - b) / (q - b) + a) c = !c; } return c; };
+  const PCO = new Path2D(), PMAIN = new Path2D(), PHOLE = new Path2D();
+  coastline.rings.forEach((r, k) => {
+    const q = new Path2D(); q.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) q.lineTo(r[i], r[i + 1]); q.closePath();
+    PCO.addPath(q); (k === 0 || !pip(r[0], r[1], ring0) ? PMAIN : PHOLE).addPath(q);
+  });
 
   // aggregates, anchors, bounding boxes
   const agg = (o, hs) => {
@@ -179,8 +183,8 @@ function buildWorld(D) {
   });
 
   return {
-    meta, T, R, HW, MW, MH, vw: meta.map.viewWidth, vh: meta.map.viewHeight, P, ll, hexes, land, sea, grid, places, dists, distBy, divs, divBy, res,
-    PD, PV, DP, VP, PCO, lenses: D.lenses, lensBy: Object.fromEntries(D.lenses.map(l => [l.id, l])),
+    meta, T, R, HW, MW, MH, vw: meta.map.viewWidth, vh: meta.map.viewHeight, P, ll, hexes, land, sea, rivH, grid, rivers: rv, places, dists, distBy, divs, divBy, res,
+    PD, PV, DP, VP, PCO, PMAIN, PHOLE, lenses: D.lenses, lensBy: Object.fromEntries(D.lenses.map(l => [l.id, l])),
     totalPop: dists.reduce((a, d) => a + d.pop2022, 0), totalArea: dists.reduce((a, d) => a + d.areaKm2, 0),
     resCats: [...new Set(res.map(r => r.category))]
   };
@@ -247,6 +251,7 @@ function hexColor(h) {
   else c = `hsl(${ln.hue},55%,${14 + h.v[L] * 4.6 + (h.j - .5) * 2}%)`;
   return h.cc[L] = c;
 }
+const tName = h => h.stream ? `River · ${WD.T[h.t].name}` : WD.T[h.t].name;
 const OFF = [...Array(6)].map((_, i) => { const a = (60 * i - 30) * Math.PI / 180; return [Math.cos(a), Math.sin(a)]; });
 function hp(x, y, k = 1) { const R = WD.R * k; g.beginPath(); for (let i = 0; i < 6; i++) { const px = x + OFF[i][0] * R, py = y + OFF[i][1] * R; i ? g.lineTo(px, py) : g.moveTo(px, py); } g.closePath(); }
 function inFocus(h) { return st.selD ? h.d === st.selD : st.selV ? h.d.div === st.selV : null; }
@@ -267,26 +272,29 @@ function draw() {
   // shallow-water glow
   g.save(); g.lineJoin = 'round'; g.strokeStyle = light ? 'rgba(255,255,255,.6)' : 'rgba(120,190,235,.2)'; g.lineWidth = clamp(px(18), 1.5, 10); g.stroke(WD.PCO); g.restore();
 
-  // land (clipped to the hand-drawn coastline)
-  g.save(); g.clip(WD.PCO, 'evenodd');
-  const ln = WD.lensBy[st.lens];
-  for (const h of WD.land) {
-    if (!vis(h)) continue;
+  // water base under the land: the hand-drawn river/estuary cut-outs show through as river-blue
+  const rc = WD.T.river.hsl; g.fillStyle = `hsl(${rc[0]},${rc[1]}%,${rc[2]}%)`; g.fill(WD.PMAIN);
+  // land (clipped to the hand-drawn coastline), then major-river tiles on top (clipped to the outer coast only)
+  const ln = WD.lensBy[st.lens], tint = ln.kind === 'terrain' ? .62 : ln.id === 'flood' ? .3 : 0;
+  const drawLand = h => {
     hp(h.x, h.y); g.fillStyle = hexColor(h); g.fill();
+    if (h.stream && tint) { g.fillStyle = `rgba(72,150,214,${tint})`; g.fill(); }
     const f = inFocus(h);
     if (f === false) { g.fillStyle = 'rgba(8,14,22,.42)'; g.fill(); } else if (f === true) { g.fillStyle = 'rgba(255,255,255,.1)'; g.fill(); }
     g.strokeStyle = 'rgba(0,0,0,.2)'; g.lineWidth = .6; g.stroke();
-    const gl = ln.kind === 'terrain' && WD.T[h.t].glyph;
-    if (gl) drawGlyph(h, gl);
-  }
-  g.restore();
+    const gl = ln.kind === 'terrain' && (h.stream ? 'wave' : WD.T[h.t].glyph);
+    if (gl) drawGlyph(h, gl, h.stream);
+  };
+  g.save(); g.clip(WD.PCO, 'evenodd'); for (const h of WD.land) if (h.t !== 'river' && vis(h)) drawLand(h); g.restore();
+  g.save(); g.clip(WD.PMAIN); for (const h of WD.rivH) if (vis(h)) drawLand(h); g.restore();
 
   g.lineJoin = 'round'; g.lineCap = 'round';
   if (st.showBorders) {
     g.lineWidth = px(.8); g.strokeStyle = 'rgba(255,255,255,.2)'; g.stroke(WD.PD);
     g.lineWidth = px(1.6); g.strokeStyle = 'rgba(255,255,255,.6)'; g.stroke(WD.PV);
   }
-  g.lineWidth = px(2.4); g.strokeStyle = 'rgba(242,193,78,.95)'; g.stroke(WD.PCO);
+  g.lineWidth = px(1); g.strokeStyle = 'rgba(190,225,255,.35)'; g.stroke(WD.PHOLE);
+  g.lineWidth = px(2.4); g.strokeStyle = 'rgba(242,193,78,.95)'; g.stroke(WD.PMAIN);
   if (st.selV) { g.lineWidth = px(3.2); g.strokeStyle = '#fff'; g.stroke(WD.VP.get(st.selV)); }
   if (st.selD) { g.lineWidth = px(2.8); g.strokeStyle = '#fff'; g.stroke(WD.DP.get(st.selD)); }
   for (const [h, col] of [[st.hovHex, '#fff'], [st.selHex, C.acc]]) if (h && !h.sea) { hp(h.x, h.y); g.strokeStyle = col; g.lineWidth = px(1.8); g.stroke(); }
@@ -294,8 +302,8 @@ function draw() {
   drawLabels();
   drawMini();
 }
-function drawGlyph(h, kind) {
-  g.save(); g.translate(h.x, h.y); g.scale(.55, .55); g.fillStyle = g.strokeStyle = 'rgba(0,0,0,.28)';
+function drawGlyph(h, kind, light) {
+  g.save(); g.translate(h.x, h.y); g.scale(.55, .55); g.fillStyle = g.strokeStyle = light ? 'rgba(235,248,255,.8)' : 'rgba(0,0,0,.28)';
   if (kind === 'peak') { g.beginPath(); g.moveTo(0, -4); g.lineTo(4, 3); g.lineTo(-4, 3); g.fill(); }
   else if (kind === 'dots') for (const [a, b] of [[-3, 0], [2, -2], [2, 3]]) { g.beginPath(); g.arc(a, b, 1.5, 0, 7); g.fill(); }
   else if (kind === 'wave') { g.lineWidth = .9; g.beginPath(); g.moveTo(-4, 0); g.quadraticCurveTo(-2, -2, 0, 0); g.quadraticCurveTo(2, 2, 4, 0); g.stroke(); }
@@ -313,6 +321,12 @@ function drawLabels() {
   if (st.showNames && wm > 0) {
     g.save(); g.font = `700 ${Math.round(11 + 4 * Math.sqrt(s))}px Georgia,serif`; try { g.letterSpacing = '3px'; } catch (e) { }
     for (const v of WD.divs) { const X = toX(v.ax), Y = toY(v.ay); if (X < -80 || X > W + 80 || Y < -30 || Y > H + 30) continue; g.fillStyle = `rgba(255,255,255,${(st.selV === v ? .8 : .36) * wm})`; g.fillText(v.name.toUpperCase(), X, Y); }
+    g.restore();
+  }
+  // river names
+  if (st.showNames && z < 4 && WD.rivers.labels) {
+    g.save(); g.font = `italic 600 ${Math.round(10 + 2.5 * Math.sqrt(s))}px Georgia,serif`; g.lineWidth = 3; g.lineJoin = 'round'; g.strokeStyle = 'rgba(8,14,22,.85)'; g.fillStyle = '#bfe4ff';
+    for (const l of WD.rivers.labels) { const [mx, my] = WD.P(l.lon, l.lat), X = toX(mx), Y = toY(my); if (X < -80 || X > W + 80 || Y < -30 || Y > H + 30) continue; g.strokeText(l.name, X, Y); g.fillText(l.name, X, Y); }
     g.restore();
   }
   // resources
@@ -372,7 +386,7 @@ function buildMini() {
   mini.width = Math.round(w * dpr); mini.height = Math.round(h * dpr); mini.style.width = w + 'px'; mini.style.height = h + 'px';
   miniBase = document.createElement('canvas'); miniBase.width = mini.width; miniBase.height = mini.height;
   const b = miniBase.getContext('2d'); b.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
-  for (const h of WD.land) { b.fillStyle = `hsl(${h.d.div.hue},50%,${h.t === 'river' ? 55 : 42}%)`; b.fillRect(h.x - WD.R * .9, h.y - WD.R * .9, WD.R * 1.8, WD.R * 1.8); }
+  for (const h of WD.land) { b.fillStyle = `hsl(${h.d.div.hue},50%,${(h.t === 'river' || h.t === 'stream') ? 58 : 42}%)`; b.fillRect(h.x - WD.R * .9, h.y - WD.R * .9, WD.R * 1.8, WD.R * 1.8); }
   mini._k = k;
 }
 function drawMini() {
@@ -461,7 +475,7 @@ function panelDistrict(d, hex) {
   for (const p of d.cityPlaces) h += `<h3>${esc(p.name)}${p.capital ? ' · national capital' : ''}</h3><div class="sub">Metro ≈ ${p.pop} M</div>${bar('Food', p.F, 110)}${bar('Industry', p.I, 14)}${bar('Trade', p.G, 42)}<p>${esc(p.note)}</p>`;
   if (d.res.length) h += `<h3>Resources</h3><div class="chips">${d.res.map(r => chip('res', r.id, `${r.icon} ${esc(r.name)}`, st.selRes === r)).join('')}</div>`;
   if (d.nbr.size) h += `<h3>Neighbours</h3><div class="chips">${[...d.nbr].sort((a, b) => a.name.localeCompare(b.name)).map(o => chip('dist', o.name, esc(o.name))).join('')}</div>`;
-  if (hex) h += `<h3>Selected tile</h3><div class="sub">${esc(WD.T[hex.t].name)} · ${hex.la.toFixed(2)}°N ${hex.lo.toFixed(2)}°E</div>${avgBars(hex.v)}`;
+  if (hex) h += `<h3>Selected tile</h3><div class="sub">${esc(tName(hex))} · ${hex.la.toFixed(2)}°N ${hex.lo.toFixed(2)}°E</div>${avgBars(hex.v)}`;
   return h;
 }
 function panelResource(r) {
@@ -621,7 +635,7 @@ const tipHide = () => { $('#tip').style.display = 'none'; };
 function hoverInfo(h) {
   if (h.sea) return `<b>Bay of Bengal</b>`;
   const ln = WD.lensBy[st.lens], v = ln.kind === 'scalar' ? ` · ${esc(ln.label)} ${h.v[st.lens].toFixed(1)}/10` : '';
-  return `<b>${esc(h.d.name)}</b><span>${esc(h.d.div.name)} · ${esc(WD.T[h.t].name)}${v}</span>`;
+  return `<b>${esc(h.d.name)}</b><span>${esc(h.d.div.name)} · ${esc(tName(h))}${v}</span>`;
 }
 function setupPointer() {
   cv.addEventListener('pointerdown', e => {
