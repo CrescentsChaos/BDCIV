@@ -1,0 +1,323 @@
+{
+ "version": 1,
+ "inundationClasses": [
+  {
+   "id": "F0",
+   "name": "Highland",
+   "depthCm": [
+    0,
+    0
+   ],
+   "text": "above normal flooding",
+   "score": 1.0
+  },
+  {
+   "id": "F1",
+   "name": "Medium highland",
+   "depthCm": [
+    1,
+    90
+   ],
+   "text": "flooded up to ~90 cm",
+   "score": 3.0
+  },
+  {
+   "id": "F2",
+   "name": "Medium lowland",
+   "depthCm": [
+    90,
+    180
+   ],
+   "text": "flooded 90–180 cm",
+   "score": 5.0
+  },
+  {
+   "id": "F3",
+   "name": "Lowland",
+   "depthCm": [
+    180,
+    300
+   ],
+   "text": "flooded 180–300 cm",
+   "score": 7.5
+  },
+  {
+   "id": "F4",
+   "name": "Very lowland",
+   "depthCm": [
+    300,
+    null
+   ],
+   "text": "flooded over 300 cm",
+   "score": 9.5
+  }
+ ],
+ "nationalLandTypesPct": {
+  "highland": 29,
+  "mediumHighland1": 11.5,
+  "mediumHighland2": 23.2,
+  "mediumLowland": 12,
+  "lowland": 7.6,
+  "veryLowland": 1.4
+ },
+ "model": {
+  "note": "Flood score 0–10 per tile = class score (interpolated from the terrain's f) + river + tributary + tidal-surge + flash-flood + recent-event terms, then clamped. Distances are measured in hexes from the traced river / sea tiles. Heuristic, not hydrodynamic.",
+  "susceptibility": {
+   "base": 0.35,
+   "perClass": 0.22,
+   "max": 1.2
+  },
+  "riverMajor": {
+   "amp": 1.5,
+   "decayKm": 12.0
+  },
+  "stream": {
+   "amp": 0.4,
+   "decayKm": 8
+  },
+  "surge": {
+   "amp": 1.8,
+   "decayKm": 30,
+   "coastalZone": 1.0,
+   "elsewhere": 0.45
+  },
+  "flash": {
+   "amp": 1.8,
+   "zones": [
+    "haor",
+    "cht"
+   ],
+   "terrains": [
+    "hills",
+    "mtn",
+    "piedmont",
+    "coastplain"
+   ]
+  },
+  "recent": {
+   "amp": 1.0,
+   "fullAt": 1.6,
+   "weights": {
+    "severe": 1.0,
+    "affected": 0.6,
+    "warning": 0.3
+   }
+  },
+  "salinity": {
+   "foodPenalty": 1.2,
+   "decayKm": 45,
+   "zone": "coastal"
+  }
+ },
+ "zones": {
+  "cht": {
+   "name": "Chattogram Hill Tracts",
+   "hue": 25,
+   "s": 55,
+   "l": 40,
+   "districts": [
+    "Rangamati",
+    "Bandarban",
+    "Khagrachari"
+   ],
+   "risks": [
+    "flash floods",
+    "landslides",
+    "forest loss"
+   ]
+  },
+  "haor": {
+   "name": "Haor & flash-flood basin",
+   "hue": 235,
+   "s": 45,
+   "l": 44,
+   "districts": [
+    "Sunamganj",
+    "Sylhet",
+    "Habiganj",
+    "Moulvibazar",
+    "Netrokona",
+    "Kishoreganj",
+    "Brahmanbaria"
+   ],
+   "risks": [
+    "early flash floods",
+    "subsidence",
+    "boro crop loss"
+   ]
+  },
+  "coastal": {
+   "name": "Coastal zone",
+   "hue": 188,
+   "s": 52,
+   "l": 36,
+   "districts": [
+    "Bagerhat",
+    "Barguna",
+    "Barishal",
+    "Bhola",
+    "Chandpur",
+    "Chattogram",
+    "Cox’s Bazar",
+    "Feni",
+    "Gopalganj",
+    "Jhalokathi",
+    "Khulna",
+    "Lakshmipur",
+    "Narail",
+    "Noakhali",
+    "Patuakhali",
+    "Pirojpur",
+    "Satkhira",
+    "Shariatpur",
+    "Jashore"
+   ],
+   "risks": [
+    "cyclones & storm surge",
+    "salinity",
+    "sea-level rise"
+   ]
+  },
+  "barind": {
+   "name": "Barind & drought-prone NW",
+   "hue": 46,
+   "s": 60,
+   "l": 40,
+   "divisions": [
+    "Rajshahi",
+    "Rangpur"
+   ],
+   "risks": [
+    "drought",
+    "falling groundwater",
+    "riverbank erosion along the rivers"
+   ]
+  },
+  "other": {
+   "name": "River systems & central plains",
+   "hue": 150,
+   "s": 30,
+   "l": 36,
+   "risks": [
+    "riverine floods",
+    "erosion",
+    "waterlogging"
+   ]
+  }
+ },
+ "zonePriority": [
+  "cht",
+  "haor",
+  "coastal",
+  "barind",
+  "other"
+ ],
+ "zoneNote": "Delta Plan 2100 (approved 2018) groups districts into six hotspots (coastal, Barind/drought, haor/flash flood, Chattogram Hill Tracts, river systems & estuaries, urban). Hotspots overlap; each district is shown here under its dominant hazard. The Barind hotspot officially has 18 districts (all of Rajshahi and Rangpur divisions plus part of Khulna division); only the 16 certain ones are tagged. The 19-district coastal list follows the national coastal-zone definition.",
+ "events": [
+  {
+   "id": "2022-06-northeast",
+   "name": "Sylhet–Sunamganj record floods",
+   "date": "2022-06-17",
+   "severe": [
+    "Sylhet",
+    "Sunamganj",
+    "Moulvibazar",
+    "Habiganj",
+    "Netrokona"
+   ],
+   "affected": [
+    "Kishoreganj",
+    "Brahmanbaria",
+    "Mymensingh",
+    "Sherpur"
+   ],
+   "summary": "Worst flooding in 122 years in the Sylhet region (DDM); ~7.2 M people affected across nine districts, 100+ deaths (UN Bangladesh / IFRC).",
+   "source": "https://bangladesh.un.org/en/188010-flash-floods-humanitarian-response-plan-2022-united-nations-bangladesh-coordinated-appeal"
+  },
+  {
+   "id": "2024-08-east",
+   "name": "Eastern flash floods",
+   "date": "2024-08-19",
+   "severe": [
+    "Noakhali",
+    "Cumilla",
+    "Lakshmipur",
+    "Feni",
+    "Chattogram",
+    "Moulvibazar"
+   ],
+   "affected": [
+    "Khagrachari",
+    "Habiganj",
+    "Brahmanbaria",
+    "Sylhet",
+    "Cox’s Bazar"
+   ],
+   "summary": "~5.8 M people affected in 11 districts, 71 deaths; Gumti river reached its highest level in BWDB's 1988–2024 record.",
+   "source": "https://en.wikipedia.org/wiki/August_2024_Bangladesh_floods"
+  },
+  {
+   "id": "2026-07-southeast",
+   "name": "South-east floods & landslides",
+   "date": "2026-07-05",
+   "severe": [
+    "Chattogram",
+    "Cox’s Bazar",
+    "Bandarban",
+    "Rangamati",
+    "Khagrachari",
+    "Moulvibazar",
+    "Habiganj"
+   ],
+   "affected": [],
+   "summary": "Reuters, 11 Jul 2026: 44 dead, 1 M+ stranded across seven districts. Joint Needs Assessment (29 Jul): 59 dead, ~1.28 M affected.",
+   "source": "https://www.usnews.com/news/world/articles/2026-07-11/floods-in-bangladesh-kill-44-leave-over-a-million-stranded"
+  },
+  {
+   "id": "2026-07-north",
+   "name": "Brahmaputra–Teesta monsoon flood",
+   "date": "2026-07",
+   "severe": [
+    "Kurigram"
+   ],
+   "affected": [],
+   "summary": "~680,000 people affected in Kurigram (UN gender alert, 12 Jul 2026).",
+   "source": "https://bangladesh.un.org/sites/default/files/2026-07/Gender%20Alert-Northeastern%20anticipated%20CHT%20Flash%20Flood%20and%20Kurigram%20Monsson%20flood_updated_12%20July_1700.pdf"
+  },
+  {
+   "id": "2026-08-alerts",
+   "name": "Danger-level alerts (Teesta, Kushiyara)",
+   "date": "2026-08-05",
+   "severe": [],
+   "affected": [],
+   "warning": [
+    "Lalmonirhat",
+    "Nilphamari",
+    "Rangpur",
+    "Kurigram",
+    "Gaibandha",
+    "Sherpur",
+    "Mymensingh",
+    "Netrokona",
+    "Sylhet",
+    "Sunamganj"
+   ],
+   "summary": "FFWC: Teesta at Dalia and Kushiyara at Fenchuganj above danger level; low-lying areas of these districts at risk. Alerts, not confirmed inundation.",
+   "source": "https://www.thedailystar.net/news/monsoon-misery/news/10-districts-likely-face-short-term-floods-next-24-48-hours-ffwc-4240816"
+  }
+ ],
+ "sources": [
+  {
+   "what": "Land types / inundation classes",
+   "who": "Brammer et al. (1988) as summarised in Banglapedia 'Landuse' and the WMO/GWP Bangladesh flood-management paper (A.N.H. Akhtar Hossain)"
+  },
+  {
+   "what": "Hotspot zones",
+   "who": "Bangladesh Delta Plan 2100 (GED, 2018) via World Bank HNP Discussion Paper 'Water and Health: Impact of Climate Change in Bangladesh' (2022)"
+  },
+  {
+   "what": "Recent flood events",
+   "who": "UN Bangladesh Flash Floods Humanitarian Response Plan 2022 & IFRC (Jun 2022); Wikipedia 'August 2024 Bangladesh floods'; Reuters / US News 11 Jul 2026; IFRC & UN Bangladesh notes Jul 2026; The Daily Star / FFWC Aug 2026"
+  }
+ ]
+}

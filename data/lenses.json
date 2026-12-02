@@ -47,8 +47,14 @@
   "key": "6",
   "kind": "scalar",
   "hue": 205,
-  "label": "Flood exposure",
-  "low": "Dry",
-  "high": "Inundated"
+  "label": "Flood exposure (modelled)",
+  "low": "Low",
+  "high": "Severe"
+ },
+ {
+  "id": "hazard",
+  "name": "Hazards",
+  "key": "7",
+  "kind": "zones"
  }
 ]

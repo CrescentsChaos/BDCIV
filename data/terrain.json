@@ -1,53 +1,123 @@
 {
+ "version": 3,
  "default": "plain",
  "types": {
   "plain": {
-   "name": "Floodplain",
+   "name": "Alluvial floodplain",
    "hsl": [
     96,
     38,
     45
    ],
    "food": 8,
-   "flood": 6,
    "pop": 6,
-   "glyph": null
+   "f": 1.25,
+   "glyph": null,
+   "note": "Young Brahmaputra–Jamuna, Meghna and Old Brahmaputra floodplains: mostly medium-lowland (90–180 cm)"
+  },
+  "hfp": {
+   "name": "High Ganges floodplain",
+   "hsl": [
+    80,
+    34,
+    50
+   ],
+   "food": 8,
+   "pop": 6.5,
+   "f": 0.45,
+   "glyph": null,
+   "note": "Kushtia–Jhenaidah–Jashore–Chuadanga: well-drained highland / medium highland"
+  },
+  "piedmont": {
+   "name": "Piedmont plain",
+   "hsl": [
+    62,
+    34,
+    50
+   ],
+   "food": 6,
+   "pop": 5,
+   "f": 0.4,
+   "glyph": null,
+   "note": "Old Himalayan piedmont (Panchagarh–Thakurgaon) and the Garo-hill foot slopes"
+  },
+  "tista": {
+   "name": "Tista floodplain",
+   "hsl": [
+    70,
+    30,
+    56
+   ],
+   "food": 6,
+   "pop": 4.5,
+   "f": 1.6,
+   "glyph": null,
+   "note": "Sandy, flashy, erosion-prone meander floodplain of the Tista"
   },
   "barind": {
-   "name": "Barind plateau",
+   "name": "Barind tract",
    "hsl": [
     42,
     42,
     52
    ],
    "food": 6,
-   "flood": 2,
    "pop": 4.5,
-   "glyph": null
+   "f": 0.15,
+   "glyph": null,
+   "note": "Pleistocene terrace, highland; drought rather than flood risk"
   },
-  "delta": {
-   "name": "Delta & chars",
+  "forest": {
+   "name": "Madhupur tract (sal)",
    "hsl": [
-    150,
-    32,
-    42
+    110,
+    40,
+    30
    ],
-   "food": 9,
-   "flood": 9,
-   "pop": 6,
-   "glyph": "wave"
+   "food": 4,
+   "pop": 4,
+   "f": 0.15,
+   "glyph": "dot",
+   "note": "Pleistocene terrace, highland sal forest"
+  },
+  "beel": {
+   "name": "Beel basin",
+   "hsl": [
+    198,
+    30,
+    52
+   ],
+   "food": 6,
+   "pop": 3.5,
+   "f": 2.8,
+   "glyph": "wave",
+   "note": "Chalan Beel, Arial Beel, Gopalganj–Khulna peat basin: lowland back-swamps"
   },
   "haor": {
-   "name": "Haor wetlands",
+   "name": "Haor basin",
    "hsl": [
     190,
     40,
     42
    ],
    "food": 5,
-   "flood": 8,
    "pop": 4,
-   "glyph": "wave"
+   "f": 3.3,
+   "glyph": "wave",
+   "note": "Sylhet–Mymensingh haor basin: very lowland, flash floods, 3–6 m depth"
+  },
+  "delta": {
+   "name": "Tidal delta",
+   "hsl": [
+    150,
+    32,
+    42
+   ],
+   "food": 8,
+   "pop": 6,
+   "f": 1.15,
+   "glyph": "wave",
+   "note": "Ganges / Meghna tidal floodplain; surge and salinity handled separately"
   },
   "mangrove": {
    "name": "Mangrove forest",
@@ -57,9 +127,23 @@
     28
    ],
    "food": 2,
-   "flood": 8,
    "pop": 0.8,
-   "glyph": "dots"
+   "f": 1.9,
+   "glyph": "dots",
+   "note": "Sundarbans"
+  },
+  "coastplain": {
+   "name": "Chattogram coastal plain",
+   "hsl": [
+    118,
+    34,
+    40
+   ],
+   "food": 7,
+   "pop": 5.5,
+   "f": 1.1,
+   "glyph": null,
+   "note": "Narrow plain between hills and sea: flash floods + surge"
   },
   "hills": {
    "name": "Hills",
@@ -69,9 +153,10 @@
     45
    ],
    "food": 3,
-   "flood": 1,
    "pop": 1.2,
-   "glyph": "peak"
+   "f": 0.3,
+   "glyph": "peak",
+   "note": "Tertiary hills: not riverine-flooded, but flash floods and landslides"
   },
   "mtn": {
    "name": "Mountains",
@@ -81,21 +166,9 @@
     36
    ],
    "food": 1,
-   "flood": 0,
    "pop": 0.5,
+   "f": 0.1,
    "glyph": "peak"
-  },
-  "forest": {
-   "name": "Sal forest",
-   "hsl": [
-    110,
-    40,
-    30
-   ],
-   "food": 4,
-   "flood": 2,
-   "pop": 4,
-   "glyph": "dot"
   },
   "sea": {
    "name": "Bay of Bengal",
@@ -105,8 +178,8 @@
     26
    ],
    "food": null,
-   "flood": null,
    "pop": null,
+   "f": null,
    "glyph": null
   },
   "river": {
@@ -117,8 +190,8 @@
     40
    ],
    "food": 1,
-   "flood": 10,
    "pop": 0.3,
+   "f": 4,
    "glyph": null
   },
   "stream": {
@@ -129,11 +202,11 @@
     52
    ],
    "food": null,
-   "flood": null,
    "pop": null,
+   "f": null,
    "glyph": "wave",
    "overlay": true,
-   "note": "Not a base terrain: tributary tiles keep their land terrain and get a translucent water tint; flood +2, food +0.5."
+   "note": "Not a base terrain: tributary tiles keep their land terrain and add a flood term and a food bonus"
   }
  },
  "rules": [
@@ -156,21 +229,145 @@
   },
   {
    "type": "hills",
-   "lonMin": 91.3,
-   "latMin": 25.0
+   "name": "Khasi–Jaintia foothills",
+   "polygon": [
+    [
+     91.75,
+     25.25
+    ],
+    [
+     92.3,
+     25.25
+    ],
+    [
+     92.3,
+     24.6
+    ],
+    [
+     92.05,
+     24.62
+    ],
+    [
+     91.88,
+     24.95
+    ]
+   ]
   },
   {
    "type": "hills",
-   "lonMin": 91.55,
-   "latMin": 24.1,
-   "latMax": 24.5
+   "name": "Sylhet–Moulvibazar tea hills",
+   "polygon": [
+    [
+     91.55,
+     24.1
+    ],
+    [
+     92.3,
+     24.1
+    ],
+    [
+     92.3,
+     24.55
+    ],
+    [
+     91.55,
+     24.55
+    ]
+   ]
   },
   {
    "type": "haor",
-   "lonMin": 90.7,
-   "lonMax": 92.0,
-   "latMin": 24.1,
-   "latMax": 25.0
+   "name": "Sylhet–Mymensingh haor basin",
+   "polygon": [
+    [
+     90.72,
+     24.05
+    ],
+    [
+     91.15,
+     23.98
+    ],
+    [
+     91.6,
+     24.15
+    ],
+    [
+     91.75,
+     24.5
+    ],
+    [
+     91.78,
+     25.0
+    ],
+    [
+     91.7,
+     25.25
+    ],
+    [
+     91.0,
+     25.2
+    ],
+    [
+     90.72,
+     24.95
+    ]
+   ]
+  },
+  {
+   "type": "piedmont",
+   "name": "Garo foot slopes",
+   "polygon": [
+    [
+     90.1,
+     25.12
+    ],
+    [
+     90.95,
+     25.12
+    ],
+    [
+     90.95,
+     25.4
+    ],
+    [
+     90.1,
+     25.4
+    ]
+   ]
+  },
+  {
+   "type": "coastplain",
+   "name": "Chattogram coastal plain",
+   "polygon": [
+    [
+     91.45,
+     22.95
+    ],
+    [
+     92.0,
+     22.95
+    ],
+    [
+     92.1,
+     22.0
+    ],
+    [
+     92.0,
+     21.15
+    ],
+    [
+     91.8,
+     21.15
+    ],
+    [
+     91.7,
+     21.9
+    ],
+    [
+     91.45,
+     22.3
+    ]
+   ]
   },
   {
    "type": "mangrove",
@@ -179,9 +376,121 @@
   },
   {
    "type": "delta",
+   "lonMax": 89.75,
+   "latMax": 22.95
+  },
+  {
+   "type": "delta",
    "lonMin": 89.7,
    "lonMax": 91.5,
    "latMax": 23.0
+  },
+  {
+   "type": "beel",
+   "name": "Gopalganj–Khulna peat basin",
+   "polygon": [
+    [
+     89.5,
+     22.9
+    ],
+    [
+     90.1,
+     22.9
+    ],
+    [
+     90.1,
+     23.4
+    ],
+    [
+     89.5,
+     23.4
+    ]
+   ]
+  },
+  {
+   "type": "beel",
+   "name": "Arial Beel",
+   "polygon": [
+    [
+     90.15,
+     23.4
+    ],
+    [
+     90.5,
+     23.4
+    ],
+    [
+     90.5,
+     23.7
+    ],
+    [
+     90.15,
+     23.7
+    ]
+   ]
+  },
+  {
+   "type": "beel",
+   "name": "Chalan Beel",
+   "polygon": [
+    [
+     89.15,
+     24.2
+    ],
+    [
+     89.75,
+     24.2
+    ],
+    [
+     89.75,
+     24.75
+    ],
+    [
+     89.15,
+     24.75
+    ]
+   ]
+  },
+  {
+   "type": "forest",
+   "lonMin": 89.95,
+   "lonMax": 90.35,
+   "latMin": 24.1,
+   "latMax": 24.85
+  },
+  {
+   "type": "tista",
+   "name": "Tista floodplain",
+   "polygon": [
+    [
+     88.95,
+     26.45
+    ],
+    [
+     89.6,
+     26.45
+    ],
+    [
+     89.75,
+     25.55
+    ],
+    [
+     89.7,
+     25.15
+    ],
+    [
+     89.45,
+     25.15
+    ],
+    [
+     89.3,
+     25.55
+    ],
+    [
+     88.95,
+     25.85
+    ]
+   ]
   },
   {
    "type": "barind",
@@ -191,11 +500,69 @@
    "latMax": 25.7
   },
   {
-   "type": "forest",
-   "lonMin": 89.95,
-   "lonMax": 90.35,
-   "latMin": 24.1,
-   "latMax": 24.85
+   "type": "piedmont",
+   "name": "Old Himalayan piedmont plain",
+   "polygon": [
+    [
+     87.9,
+     26.8
+    ],
+    [
+     89.0,
+     26.8
+    ],
+    [
+     89.0,
+     26.1
+    ],
+    [
+     88.8,
+     25.9
+    ],
+    [
+     88.3,
+     25.78
+    ],
+    [
+     87.9,
+     25.78
+    ]
+   ]
+  },
+  {
+   "type": "hfp",
+   "name": "High Ganges floodplain",
+   "polygon": [
+    [
+     88.5,
+     24.25
+    ],
+    [
+     89.35,
+     24.25
+    ],
+    [
+     89.55,
+     23.75
+    ],
+    [
+     89.6,
+     23.1
+    ],
+    [
+     89.5,
+     22.95
+    ],
+    [
+     88.7,
+     22.95
+    ],
+    [
+     88.4,
+     23.4
+    ]
+   ]
   }
- ]
+ ],
+ "note": "Rules are evaluated top to bottom, first match wins. A rule is either lon/lat bounds (exclusive) or a lon/lat polygon. 'f' is the typical flood-depth class (0=F0 … 4=F4); see hazards.json."
 }

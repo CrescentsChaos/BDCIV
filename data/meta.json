@@ -43,14 +43,19 @@
    "who": "Original bdciv values (km²)"
   },
   {
-   "what": "Coastline, land mask, terrain rules, city & lens scores",
-   "who": "Hand-drawn / hand-tuned estimates from the original bdciv; not survey data"
-  },
-  {
    "what": "River network (major channels + tributaries)",
    "who": "Traced by colour from the user-supplied Bangladesh river map (tools/source_river_map.png), georeferenced to the coastline; converted to hex tiles by tools/rivers_from_image.py",
    "note": "Blue channels (Jamuna, Padma, Meghna, Surma–Kushiyara) are solid 'Major river' tiles; black tributaries tint the land tile beneath. Positional accuracy ≈ 3–5 km, i.e. about half a hex."
+  },
+  {
+   "what": "Terrain & flood model",
+   "who": "Physiographic units and inundation classes from Banglapedia / Brammer et al. (BARC land-type system); hotspot zones from Bangladesh Delta Plan 2100; recent floods 2022–2026 from UN / IFRC / Reuters / FFWC reports (data/hazards.json)",
+   "note": "Polygon boundaries and amplitudes are hand-fitted approximations; modelled flood exposure is a heuristic, not a hydrodynamic simulation. The class mix was calibrated against the national land-type shares."
+  },
+  {
+   "what": "Coastline, land mask, city scores",
+   "who": "Hand-drawn / hand-tuned estimates from the original bdciv"
   }
  ],
- "disclaimer": "Hand-drawn outline; district borders are area-weighted estimates and lens scores are rough, not survey data."
+ "disclaimer": "Hand-drawn outline; district borders are area-weighted estimates; terrain, flood and yield scores are modelled approximations, not survey data."
 }
