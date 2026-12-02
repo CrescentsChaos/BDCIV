@@ -45,6 +45,11 @@
   {
    "what": "Coastline, land mask, terrain rules, city & lens scores",
    "who": "Hand-drawn / hand-tuned estimates from the original bdciv; not survey data"
+  },
+  {
+   "what": "River network (major channels + tributaries)",
+   "who": "Traced by colour from the user-supplied Bangladesh river map (tools/source_river_map.png), georeferenced to the coastline; converted to hex tiles by tools/rivers_from_image.py",
+   "note": "Blue channels (Jamuna, Padma, Meghna, Surma–Kushiyara) are solid 'Major river' tiles; black tributaries tint the land tile beneath. Positional accuracy ≈ 3–5 km, i.e. about half a hex."
   }
  ],
  "disclaimer": "Hand-drawn outline; district borders are area-weighted estimates and lens scores are rough, not survey data."

@@ -110,16 +110,30 @@
    "glyph": null
   },
   "river": {
-   "name": "River channel",
+   "name": "Major river",
    "hsl": [
-    200,
-    55,
-    46
+    214,
+    66,
+    40
    ],
    "food": 1,
    "flood": 10,
    "pop": 0.3,
    "glyph": null
+  },
+  "stream": {
+   "name": "River (tributary)",
+   "hsl": [
+    205,
+    55,
+    52
+   ],
+   "food": null,
+   "flood": null,
+   "pop": null,
+   "glyph": "wave",
+   "overlay": true,
+   "note": "Not a base terrain: tributary tiles keep their land terrain and get a translucent water tint; flood +2, food +0.5."
   }
  },
  "rules": [
@@ -183,7 +197,5 @@
    "latMin": 24.1,
    "latMax": 24.85
   }
- ],
- "riverTileFoodBonus": 1,
- "riverTileFloodBonus": 1.5
+ ]
 }
